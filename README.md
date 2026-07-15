@@ -1,6 +1,6 @@
-# HealthMeal Recommender
+# HealthMeal WebApp
 
-HealthMeal Recommender is a small web application developed for the FWP-3 Data Analysis and Data Mining module. It demonstrates how a transparent content-based recommender can turn a short preference profile into a ranked list of meal suggestions.
+HealthMeal Recommender is a small web application developed for my Data Analysis course. It demonstrates how a transparent content-based recommender can turn a short preference profile into a ranked list of meal suggestions.
 
 The application asks about the user's general goal, diet, allergies, preferred meal type, preparation time, and optional nutrition limits. It first removes incompatible records and then ranks the remaining meals using cosine similarity and documented preference weights. Each result includes a compatibility score and a short explanation of the strongest matches.
 
