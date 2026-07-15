@@ -1,0 +1,182 @@
+[
+  {
+    "profile_id": "P01",
+    "label": "High-protein flexible meal",
+    "preferences": {
+      "health_goal": "high_protein",
+      "diet_type": "omnivore",
+      "allergies": [],
+      "meal_type": "any",
+      "max_preparation_time_minutes": 45,
+      "min_protein_g": 30,
+      "max_calories": null
+    },
+    "relevance": {
+      "required_goal_flag": "high_protein",
+      "minimum_protein_g": 30,
+      "required_meal_type": null
+    }
+  },
+  {
+    "profile_id": "P02",
+    "label": "Vegetarian weight-loss lunch",
+    "preferences": {
+      "health_goal": "weight_loss",
+      "diet_type": "vegetarian",
+      "allergies": [],
+      "meal_type": "lunch",
+      "max_preparation_time_minutes": 30,
+      "min_protein_g": null,
+      "max_calories": 450
+    },
+    "relevance": {
+      "required_goal_flag": "weight_loss_friendly",
+      "minimum_protein_g": null,
+      "required_meal_type": "lunch"
+    }
+  },
+  {
+    "profile_id": "P03",
+    "label": "Vegan low-sugar breakfast",
+    "preferences": {
+      "health_goal": "low_sugar",
+      "diet_type": "vegan",
+      "allergies": [],
+      "meal_type": "breakfast",
+      "max_preparation_time_minutes": 20,
+      "min_protein_g": null,
+      "max_calories": 500
+    },
+    "relevance": {
+      "required_goal_flag": "low_sugar",
+      "minimum_protein_g": null,
+      "required_meal_type": "breakfast"
+    }
+  },
+  {
+    "profile_id": "P04",
+    "label": "Balanced gluten-free dinner",
+    "preferences": {
+      "health_goal": "balanced",
+      "diet_type": "gluten_free",
+      "allergies": [],
+      "meal_type": "dinner",
+      "max_preparation_time_minutes": 40,
+      "min_protein_g": null,
+      "max_calories": 650
+    },
+    "relevance": {
+      "required_goal_flag": "balanced",
+      "minimum_protein_g": null,
+      "required_meal_type": "dinner"
+    }
+  },
+  {
+    "profile_id": "P05",
+    "label": "Lactose-free high-protein lunch",
+    "preferences": {
+      "health_goal": "high_protein",
+      "diet_type": "lactose_free",
+      "allergies": [],
+      "meal_type": "lunch",
+      "max_preparation_time_minutes": 35,
+      "min_protein_g": 25,
+      "max_calories": 600
+    },
+    "relevance": {
+      "required_goal_flag": "high_protein",
+      "minimum_protein_g": 25,
+      "required_meal_type": "lunch"
+    }
+  },
+  {
+    "profile_id": "P06",
+    "label": "Quick low-sugar snack",
+    "preferences": {
+      "health_goal": "low_sugar",
+      "diet_type": "omnivore",
+      "allergies": [],
+      "meal_type": "snack",
+      "max_preparation_time_minutes": 15,
+      "min_protein_g": null,
+      "max_calories": 350
+    },
+    "relevance": {
+      "required_goal_flag": "low_sugar",
+      "minimum_protein_g": null,
+      "required_meal_type": "snack"
+    }
+  },
+  {
+    "profile_id": "P07",
+    "label": "Sesame-free balanced vegan dinner",
+    "preferences": {
+      "health_goal": "balanced",
+      "diet_type": "vegan",
+      "allergies": ["sesame"],
+      "meal_type": "dinner",
+      "max_preparation_time_minutes": 45,
+      "min_protein_g": null,
+      "max_calories": 600
+    },
+    "relevance": {
+      "required_goal_flag": "balanced",
+      "minimum_protein_g": null,
+      "required_meal_type": "dinner"
+    }
+  },
+  {
+    "profile_id": "P08",
+    "label": "Seafood-free high-protein gluten-free dinner",
+    "preferences": {
+      "health_goal": "high_protein",
+      "diet_type": "gluten_free",
+      "allergies": ["fish", "shellfish"],
+      "meal_type": "dinner",
+      "max_preparation_time_minutes": 35,
+      "min_protein_g": 30,
+      "max_calories": 650
+    },
+    "relevance": {
+      "required_goal_flag": "high_protein",
+      "minimum_protein_g": 30,
+      "required_meal_type": "dinner"
+    }
+  },
+  {
+    "profile_id": "P09",
+    "label": "Lactose-free weight-loss breakfast",
+    "preferences": {
+      "health_goal": "weight_loss",
+      "diet_type": "lactose_free",
+      "allergies": [],
+      "meal_type": "breakfast",
+      "max_preparation_time_minutes": 15,
+      "min_protein_g": null,
+      "max_calories": 400
+    },
+    "relevance": {
+      "required_goal_flag": "weight_loss_friendly",
+      "minimum_protein_g": null,
+      "required_meal_type": "breakfast"
+    }
+  },
+  {
+    "profile_id": "P10",
+    "label": "Peanut- and soy-free balanced vegetarian meal",
+    "preferences": {
+      "health_goal": "balanced",
+      "diet_type": "vegetarian",
+      "allergies": ["peanuts", "soy"],
+      "meal_type": "any",
+      "max_preparation_time_minutes": 30,
+      "min_protein_g": null,
+      "max_calories": 550
+    },
+    "relevance": {
+      "required_goal_flag": "balanced",
+      "minimum_protein_g": null,
+      "required_meal_type": null
+    }
+  }
+]
