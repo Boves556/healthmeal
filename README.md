@@ -91,8 +91,7 @@ The interface will be available at `http://127.0.0.1:5173`. The backend must rem
 
 ## Dataset
 
-The catalogue contains 80 synthetic records generated deterministically from 20 base meals and four variants. Nutrition values and ingredient information are plausible demonstration values rather than verified food-composition measurements. The generation rules, field definitions, and limitations are described in [docs/dataset.md](docs/dataset.md).
-
+The catalogue contains 80 synthetic records generated deterministically from 20 base meals and four variants. Nutrition values and ingredient information are plausible demonstration values rather than verified food-composition measurements.
 To rebuild the CSV from the generator:
 
 ```bash
