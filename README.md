@@ -110,3 +110,95 @@ The frontend suite covers validation, successful rendering, loading, API errors,
 The application does not request a name, account, contact detail, or medical record. Submitted preferences are sent to the local backend, while feedback is stored in browser local storage and in backend memory for the current process.
 
 Allergen and ingredient fields are simplified and cannot account for incomplete labels, manufacturing processes, or cross-contamination. A recommendation only means that a synthetic record passed the selected filters and ranked relatively well against the submitted profile.
+
+## Repository and research materials
+
+The public project repository is available at [github.com/Boves556/healthmeal](https://github.com/Boves556/healthmeal). Research-paper materials, the source matrix, real interface figures, evidence records, and measured evaluation outputs are maintained under `research-paper/`.
+
+## Backend container
+
+The backend uses Python 3.12 on Debian Bookworm slim. The build installs binary wheels for the existing dependency pins. The runtime starts Uvicorn on port 8000 as an unprivileged user. The test target adds pytest, HTTPX, and the synthetic evaluation fixtures. For local backend testing outside Docker, install `backend/requirements-test.txt`, which also installs the runtime requirements.
+
+Run these commands from the repository root with Docker Desktop running. The example publishes the backend only on loopback.
+
+```bash
+docker build --target runtime -t healthmeal-backend backend
+docker run --name healthmeal-backend --publish 127.0.0.1:8000:8000 --detach healthmeal-backend
+docker inspect --format '{{.State.Health.Status}}' healthmeal-backend
+curl --fail http://127.0.0.1:8000/health
+docker logs healthmeal-backend
+docker stop healthmeal-backend
+docker rm healthmeal-backend
+```
+
+```bash
+docker build --target test -t healthmeal-backend-test backend
+docker run --rm healthmeal-backend-test
+```
+
+The health check confirms the HTTP process is responding. To verify that the catalogue loads, send a recommendation request as well. If the published port is occupied, stop the existing local backend before starting the container. Feedback lives in process memory and is lost on restart. The frontend and TLS termination are outside this backend-only setup.
+
+## Frontend container
+
+The frontend builds on `node:24-bookworm-slim` with pnpm 11.13.0 and `pnpm install --frozen-lockfile`. The test target runs the React tests and TypeScript build checks. The production build copies the compiled assets into `nginxinc/nginx-unprivileged:stable-alpine`, which listens on port 8080.
+
+```bash
+docker build --target test -t healthmeal-frontend-test frontend
+docker run --rm healthmeal-frontend-test
+docker build --target runtime -t healthmeal-frontend frontend
+```
+
+For a temporary local integration run, build the backend image from the preceding section, then start it before Nginx. On the shared Docker network, Nginx refreshes the `backend` network alias through Docker's embedded DNS.
+
+```bash
+docker network create healthmeal-local
+docker run -d --name healthmeal-local-backend --network healthmeal-local --network-alias backend healthmeal-backend
+docker run -d --name healthmeal-local-frontend --network healthmeal-local -p 127.0.0.1:8080:8080 healthmeal-frontend
+docker inspect --format '{{.State.Health.Status}}' healthmeal-local-frontend
+curl --fail http://127.0.0.1:8080/healthz
+curl --fail http://127.0.0.1:8080/api/health
+docker stop healthmeal-local-frontend healthmeal-local-backend
+docker rm healthmeal-local-frontend healthmeal-local-backend
+docker network rm healthmeal-local
+```
+
+Open `http://127.0.0.1:8080` before shutting down the containers. The browser uses the same origin for the React app and API. Nginx removes the `/api` prefix before forwarding to `backend:8000`. The frontend health check covers Nginx itself. The separate API check exercises the proxy and backend. This setup serves HTTP on loopback.
+
+Vite embeds `VITE_API_URL=/api` in the JavaScript during the image build. Setting the variable on a running Nginx container does not rewrite the bundle. Standalone development still uses the existing API default, and local frontend checks can be run from `frontend/` with Node 24, `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm run build`.
+
+## Run both services with Docker Compose
+
+Install Docker Engine with the Compose plugin, or start Docker Desktop. From the repository root, run:
+
+```bash
+docker compose config
+docker compose up --build -d
+docker compose ps
+docker compose logs -f frontend backend
+```
+
+Open http://127.0.0.1:8080 once both services are healthy. If that port is in use, run `HEALTHMEAL_PORT=8081 docker compose up --build -d` and open port 8081.
+
+Compose builds the runtime targets and puts both services on a dedicated bridge network. Only Nginx is published on the host. The browser sends same-origin requests under `/api/`, and Nginx strips that prefix before forwarding to `backend:8000`. The upstream uses Docker DNS at `127.0.0.11` with a five-second cache interval and a two-second upstream connection timeout. During backend downtime, API requests can return `502` or `504`. The frontend liveness endpoint `/healthz` checks Nginx, while `/api/health` exercises the proxy and backend. Compose waits for backend health before starting the frontend. The restart policy is `unless-stopped` so exited services can restart while deliberate stops remain respected.
+
+```bash
+curl --fail http://127.0.0.1:8080/healthz
+curl --fail http://127.0.0.1:8080/api/health
+docker compose restart backend
+docker compose stop
+docker compose down
+```
+
+Use `docker compose up --build -d` again to rebuild after changes. If the site loads but API calls fail, check `docker compose ps` and `docker compose logs frontend backend`. Allow a few seconds for Nginx to refresh DNS after backend replacement. Run the Docker test targets using the backend and frontend commands above. The setup uses local HTTP, and backend feedback is in memory.
+
+### GitHub Codespaces
+
+Use a Codespace with Docker Engine and the Compose plugin. After startup, run `curl --fail http://127.0.0.1:8080/api/health` from the Codespace terminal. In the Ports panel, forward the selected frontend port as **Private** and open the forwarded URL. If the terminal probe fails, check whether the Docker daemon publishes into the Codespace's network namespace. The browser uses same-origin `/api` requests, so forwarding the frontend port is sufficient. Actual Codespaces execution is pending. See [GitHub's port forwarding guide](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).
+
+### Container verification baseline
+
+The committed container configuration was tested from a clean Git worktree on Docker Desktop. The runtime images built from scratch on Linux ARM64 after two combined builds failed during pip resolution. Sequential builds completed with the existing pins. On ARM64, both Docker test targets passed: 25 backend tests and six frontend tests, including a successful TypeScript check. The production Vite build succeeded.
+
+The Python, Node.js, and Nginx base images publish ARM64 and AMD64 variants. Both runtime images built and ran under AMD64 emulation on the ARM64 host, and both test targets passed there as well. The proxied API matched all 49 saved results across ten profiles on both architectures. Native AMD64 execution remains pending.
+
+The runtime images omit frontend build tooling and backend test dependencies. Application containers run without root privileges, host mounts, or a Docker socket. Nginx suppresses its version in HTTP responses. The service uses a synthetic catalogue and process-local feedback. Dependency vulnerability scanning and additional deployment security controls remain future work.
