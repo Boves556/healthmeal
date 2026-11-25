@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!requirements.txt
+!requirements-test.txt
+!app/
+!app/**/*.py
+!app/data/meals.csv
+!tests/
+!tests/**/*.py
+!tests/fixtures/evaluation-results.csv
+!tests/fixtures/evaluation-summary.json
+!evaluation/
+!evaluation/profiles.json
