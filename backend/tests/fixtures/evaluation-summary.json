@@ -1,0 +1,17 @@
+{
+  "evaluation_profile_count": 10,
+  "dataset_size": 80,
+  "recommendations_returned": 49,
+  "micro_constraint_satisfaction": 1.0,
+  "micro_precision_at_5": 0.7755,
+  "macro_precision_at_5": 0.78,
+  "micro_goal_relevance": 0.9796,
+  "explanation_consistency": 1.0,
+  "catalogue_coverage": 0.5625,
+  "covered_meal_count": 45,
+  "mean_unique_base_meals_at_5": 2.9,
+  "mean_ingredient_jaccard_diversity": 0.6595,
+  "mean_endpoint_median_ms": 7.583,
+  "maximum_profile_p95_ms": 9.391,
+  "timing_repetitions_per_profile": 30
+}

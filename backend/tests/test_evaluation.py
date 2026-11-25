@@ -9,7 +9,7 @@ from app.utils.run_evaluation import constraint_satisfied, explanation_consisten
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-PROJECT_ROOT = BACKEND_ROOT.parent
+FIXTURES_PATH = Path(__file__).resolve().parent / "fixtures"
 PROFILES_PATH = BACKEND_ROOT / "evaluation" / "profiles.json"
 
 
@@ -38,8 +38,8 @@ def test_all_evaluation_explanations_are_field_consistent() -> None:
 
 
 def test_saved_evaluation_outputs_match_summary_counts() -> None:
-    results = pd.read_csv(PROJECT_ROOT / "research-paper" / "tables" / "evaluation-results.csv")
-    summary = json.loads((PROJECT_ROOT / "research-paper" / "tables" / "evaluation-summary.json").read_text(encoding="utf-8"))
+    results = pd.read_csv(FIXTURES_PATH / "evaluation-results.csv")
+    summary = json.loads((FIXTURES_PATH / "evaluation-summary.json").read_text(encoding="utf-8"))
     assert len(results) == summary["recommendations_returned"]
     assert results["meal_id"].nunique() == summary["covered_meal_count"]
     assert round(results["constraint_satisfied"].mean(), 4) == summary["micro_constraint_satisfaction"]
