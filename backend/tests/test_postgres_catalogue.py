@@ -55,7 +55,8 @@ def test_database_failure_does_not_fall_back(monkeypatch):
 
 
 @pytest.mark.skipif(os.environ.get("HEALTHMEAL_CATALOGUE_DB_TEST") != "1", reason="Requires a seeded isolated PostgreSQL test database")
-def test_postgres_snapshot_and_recommendation_parity(monkeypatch):
+def test_postgres_snapshot_and_recommendation_parity(monkeypatch, require_test_database):
+    require_test_database("application")
     assert os.environ.get("POSTGRES_DB", "").endswith("_test")
     frame = postgres_catalogue.load_postgres_catalogue()
     pd.testing.assert_frame_equal(frame, load_csv_catalogue(), check_exact=True)

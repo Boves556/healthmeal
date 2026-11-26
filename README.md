@@ -239,6 +239,46 @@ Verify persistence in a disposable database by submitting feedback through `/api
 
 Feedback has no effect on ranking or model training. The endpoint accepts anonymous submissions, so duplicate requests, abuse and unbounded growth remain possible. A lost connection during commit can leave an ambiguous outcome. The backend performs no automatic write retries. Browser storage can retain a selection during an outage, with a warning that the service did not confirm it.
 
+### Isolated database verification
+
+Run these commands from the repository root in a fresh shell. Choose a new Compose project name for each migration round trip. The commands generate disposable test credentials and use a private database network.
+
+```bash
+project=healthmeal-db-check
+export POSTGRES_DB=healthmeal_reliability_test
+export HEALTHMEAL_TEST_DB_NAME="$POSTGRES_DB"
+export POSTGRES_USER=healthmeal_admin DB_MIGRATION_USER=healthmeal_migrator DB_APP_USER=healthmeal_app
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+export DB_MIGRATION_PASSWORD="$(openssl rand -hex 24)"
+export DB_APP_PASSWORD="$(openssl rand -hex 24)"
+docker build --target test -t healthmeal-backend-test backend
+docker run --rm healthmeal-backend-test
+docker compose -p "$project" --profile database up -d --wait db
+test_client() {
+  docker run --rm --network "${project}_database" \
+    -e POSTGRES_DB -e HEALTHMEAL_TEST_DB_NAME -e POSTGRES_USER \
+    -e DB_MIGRATION_USER -e DB_APP_USER -e DB_MIGRATION_PASSWORD -e DB_APP_PASSWORD \
+    healthmeal-backend-test "$@"
+}
+docker run --rm --network "${project}_database" \
+  -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES_PASSWORD -e DB_MIGRATION_USER \
+  -e DB_APP_USER -e DB_MIGRATION_PASSWORD -e DB_APP_PASSWORD \
+  healthmeal-backend-test python -m app.db_admin
+test_client sh -c 'HEALTHMEAL_MIGRATION_DB_TEST=1 python -m pytest -q -p no:cacheprovider tests/test_database_migration.py'
+test_client sh -c 'HEALTHMEAL_SEED_DB_TEST=1 python -m pytest -q -p no:cacheprovider'
+test_client sh -c 'HEALTHMEAL_CATALOGUE_DB_TEST=1 HEALTHMEAL_FEEDBACK_DB_TEST=1 python -m pytest -q -p no:cacheprovider'
+docker build --target test -t healthmeal-frontend-test frontend
+docker run --rm healthmeal-frontend-test
+```
+
+The migration test starts in a schema with zero tables and leaves it migrated. The seed test requires empty meals and feedback tables. The last run uses the seeded catalogue and writes synthetic feedback. Each database test verifies the explicit test name, a `_test` suffix, and the connected database and role.
+
+Run `python3 backend/tests/verify_live_catalogue.py http://127.0.0.1:8080/api` against the running CSV and PostgreSQL configurations and again after feedback. Compare the printed full-response hashes to check eligible counts, messages and empty-result parity. Adjust the URL for the selected frontend port.
+
+The Phase 2.6 Compose check matched all 80 catalogue rows and all 49 recommendation results across ten frozen profiles. Browser feedback reached PostgreSQL when available. During a database outage, recommendations stayed visible, and the browser reported that the service could not confirm the feedback. The database and browser checks are described in [DATABASE-DESIGN.md](DATABASE-DESIGN.md).
+
+Remove test containers and networks with `docker compose -p "$project" --profile database -f compose.yaml -f compose.postgres.yaml down`. That command retains volumes. Close the test shell when finished. Use a separate project and fresh test volume for another migration round trip.
+
 ### GitHub Codespaces
 
 Use a Codespace with Docker Engine and the Compose plugin. After startup, run `curl --fail http://127.0.0.1:8080/api/health` from the Codespace terminal. In the Ports panel, forward the selected frontend port as **Private** and open the forwarded URL. If the terminal probe fails, check whether the Docker daemon publishes into the Codespace's network namespace. The browser uses same-origin `/api` requests, so forwarding the frontend port is sufficient. Actual Codespaces execution is pending. See [GitHub's port forwarding guide](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import OperationalError, ProgrammingError, TimeoutError
 
-from app.database import database_url
+from app.database import application_engine, database_url
 from app.db_models import FeedbackRecord
 from app.main import app
 from app.services import feedback_repository
@@ -44,7 +44,8 @@ def test_postgres_commit_failure_is_not_reported_as_success(monkeypatch, error, 
 
 
 @pytest.mark.skipif(os.environ.get("HEALTHMEAL_FEEDBACK_DB_TEST") != "1", reason="Requires a seeded isolated PostgreSQL test database")
-def test_concurrent_postgres_feedback(monkeypatch):
+def test_concurrent_postgres_feedback(monkeypatch, require_test_database):
+    require_test_database("migration", "application")
     url = database_url("migration")
     assert url.database and url.database.endswith("_test")
     engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5})
@@ -62,11 +63,14 @@ def test_concurrent_postgres_feedback(monkeypatch):
             for index, kind in enumerate(("like", "dislike", "not_relevant") * 4)
         ]
         with TestClient(app) as client:
+            runtime_engine = application_engine()
+            assert runtime_engine.pool.checkedout() == 0
             with ThreadPoolExecutor(max_workers=5) as pool:
                 responses = list(pool.map(lambda payload: client.post("/feedback", json=payload), payloads))
             for response in responses:
                 assert response.status_code == 201
                 assert response.json()["status"] == "stored_in_database"
+            assert runtime_engine.pool.checkedout() == 0
             for payload, status in (
                 ({"meal_id": 999999, "feedback_type": "like"}, 404),
                 ({"meal_id": 2147483648, "feedback_type": "like"}, 404),
@@ -74,7 +78,10 @@ def test_concurrent_postgres_feedback(monkeypatch):
                 ({"meal_id": 1, "feedback_type": "like", "anonymous_session_id": "x" * 101}, 422),
             ):
                 assert client.post("/feedback", json=payload).status_code == status
+                assert runtime_engine.pool.checkedout() == 0
             assert client.post("/feedback", json={"meal_id": 1, "feedback_type": "like"}).status_code == 201
+            assert application_engine() is runtime_engine
+            assert runtime_engine.pool.checkedout() == 0
         after = read_rows()
         added = after[len(before):]
         assert after[:len(before)] == before

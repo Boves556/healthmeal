@@ -64,7 +64,8 @@ def test_exact_decimal_and_list_order(tmp_path):
 
 
 @pytest.mark.skipif(os.environ.get("HEALTHMEAL_SEED_DB_TEST") != "1", reason="Requires a fresh migrated test database")
-def test_postgresql_seed_lifecycle(tmp_path):
+def test_postgresql_seed_lifecycle(tmp_path, require_test_database):
+    require_test_database("migration")
     url = database_url("migration")
     assert url.database and url.database.endswith("_test")
     engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5})
