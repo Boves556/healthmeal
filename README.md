@@ -195,7 +195,19 @@ Use `docker compose up --build -d` again to rebuild after changes. If the site l
 
 Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` to a unique strong password before running `docker compose --profile database up -d --wait db`. The database is on its own internal network and has no published port. The named volume preserves the PostgreSQL 17 data directory across container recreation. Keep the volume when stopping services. Changing the environment password after initialization does not rotate the stored database password.
 
-Regular Compose startup still runs the CSV-backed application. See [the proposed database schema](DATABASE-DESIGN.md) for the next migration step.
+Regular Compose startup still runs the CSV-backed application. See the [database design](DATABASE-DESIGN.md) for the schema, dependency versions, permissions and session lifecycle.
+
+Set distinct values for `POSTGRES_PASSWORD`, `DB_MIGRATION_PASSWORD`, and `DB_APP_PASSWORD` in your ignored `.env`. Create an ignored `.env.migration` containing only `POSTGRES_DB`, `DB_HOST`, `DB_PORT`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`, and `DB_APP_USER` from that file. Run the following from the repository root using the default Compose project name `healthmeal-production-hardening`. Adjust the Docker network name if you use a different project name.
+
+```bash
+docker compose --profile database up -d --wait db
+docker compose build backend
+docker run --rm --network healthmeal-production-hardening_database --env-file .env healthmeal-backend:local python -m app.db_admin
+docker run --rm --network healthmeal-production-hardening_database --env-file .env.migration healthmeal-backend:local alembic upgrade head
+docker run --rm --network healthmeal-production-hardening_database --env-file .env.migration healthmeal-backend:local alembic current
+```
+
+Run role provisioning explicitly on new and previously initialized volumes. Existing volumes require the administrator password actually stored in PostgreSQL. Run Alembic once per deployment as a separate task. Revision `0001_meals_feedback` creates the empty tables and their grants. `alembic check` compares the ORM metadata against the migrated database. In a disposable database only, `alembic downgrade base` drops both application tables and their data while retaining the roles and schema.
 
 ### GitHub Codespaces
 

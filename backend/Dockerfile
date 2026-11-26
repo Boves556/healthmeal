@@ -5,6 +5,8 @@ RUN groupadd --gid 10001 healthmeal && useradd --uid 10001 --gid healthmeal --no
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY app/ ./app/
+COPY alembic.ini ./
+COPY migrations/ ./migrations/
 
 FROM base AS test
 COPY requirements-test.txt ./

@@ -1,6 +1,6 @@
 # PostgreSQL schema proposal
 
-Phase 2.1 provisions PostgreSQL. The application still reads the original CSV and stores feedback in process memory. The following tables are proposed for Phase 2.2.
+Phase 2.1 provisions PostgreSQL. Phase 2.2 implements the tables below in revision `0001_meals_feedback`, inside the dedicated `healthmeal` schema. The application still reads the original CSV and stores feedback in process memory.
 
 ## Meals
 
@@ -31,3 +31,11 @@ Use the primary-key index for lookups and `ORDER BY meal_id` for catalogue reads
 | created_at | timestamptz | Required, defaults to CURRENT_TIMESTAMP |
 
 Each meal can have multiple feedback rows. RESTRICT prevents an accidental catalogue deletion from erasing feedback. The initial schema needs only the primary-key indexes and the feedback meal_id index. Keep catalogue seeding and schema migrations explicit. Use a least-privilege application role when the backend starts connecting, and keep synchronous database work in synchronous FastAPI handlers or equivalent worker threads.
+
+## Database identity and sessions
+
+The initialization administrator provisions two dedicated logins. The migration login owns the schema and tables and applies explicit Alembic revisions. The application login has schema USAGE, catalogue SELECT, feedback INSERT on the three input columns, and SELECT on feedback_id for INSERT RETURNING and counts. PostgreSQL generates the identity value during INSERT without a separate sequence grant. Session IDs and feedback contents are outside the application's read grants. Future migrations must explicitly review and grant access to new objects.
+
+SQLAlchemy 2.0.44 provides the synchronous engine, ORM and session factory. Psycopg 3.2.12 uses its binary wheel to avoid compiler and libpq development packages. Alembic 1.17.2 manages migration revisions. The application engine and session factory are lazy and cached per process. A session scope commits on success, rolls back on an exception, and closes in either case. The bounded pool checks connections before reuse with `pool_pre_ping`. Connection and pool waits are each five seconds. Alembic uses a separate, unpooled migration connection. FastAPI startup currently opens zero database connections.
+
+Runtime credentials come from separate environment settings and SQLAlchemy builds a URL object directly, including passwords with URL punctuation. Use dedicated role names on a dedicated HealthMeal database. The provisioning command rotates the two role passwords to match the supplied values each time it runs. The application role receives the explicit grants above. Review pre-existing memberships or grants before reusing a database cluster. Local environment variables are visible to Docker operators.

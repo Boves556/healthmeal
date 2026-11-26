@@ -2,6 +2,10 @@
 !Dockerfile
 !requirements.txt
 !requirements-test.txt
+!alembic.ini
+!migrations/
+!migrations/**/*.py
+!migrations/script.py.mako
 !app/
 !app/**/*.py
 !app/data/meals.csv
