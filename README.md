@@ -22,7 +22,7 @@ The synthetic dataset, recommendation engine, FastAPI service, React interface, 
 
 ## Technology
 
-The frontend uses React, TypeScript, Vite, responsive CSS, Vitest, and React Testing Library. The backend uses Python, FastAPI, Pydantic, pandas, NumPy, scikit-learn, and pytest. Meals are stored in a local CSV file, so the project does not require authentication, a database, Docker, cloud deployment, or an external API.
+The frontend uses React, TypeScript, Vite, Vitest, and React Testing Library. The FastAPI backend uses pandas, NumPy, and scikit-learn to rank meals. The default Docker stack uses PostgreSQL for the catalogue and feedback; the standalone development workflow uses the original CSV and in-memory feedback. Neither mode requires accounts, cloud deployment, or an external API.
 
 ## Repository layout
 
@@ -50,17 +50,17 @@ healthmeal-recommender/
 └── README.md
 ```
 
-## Running the backend
+## Standalone CSV development
 
-Python 3.9 or newer is required. From the project root:
+Use Python 3.12, as in the Docker image. Run these commands from the repository root. No PostgreSQL credentials are needed:
 
 ```bash
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-test.txt
 pytest -q
-uvicorn app.main:app --reload
+CATALOGUE_SOURCE=csv uvicorn app.main:app --reload
 ```
 
 The API will be available at `http://127.0.0.1:8000`. FastAPI's interactive API documentation is available at `http://127.0.0.1:8000/docs`.
@@ -86,7 +86,7 @@ The interface will be available at `http://127.0.0.1:5173`. The backend must rem
 | GET | `/health` | Confirms that the service is running |
 | GET | `/meals` | Returns meals with optional meal-type and diet filters |
 | POST | `/recommendations` | Validates a preference profile and returns ranked meals |
-| POST | `/feedback` | Stores temporary anonymous feedback for an existing meal |
+| POST | `/feedback` | Stores anonymous feedback for an existing meal, persistently in PostgreSQL mode |
 | GET | `/metadata` | Returns supported goals, diets, meal types, and allergy categories |
 
 ## Dataset
@@ -148,11 +148,11 @@ docker run --rm healthmeal-frontend-test
 docker build --target runtime -t healthmeal-frontend frontend
 ```
 
-For a temporary local integration run, build the backend image from the preceding section, then start it before Nginx. On the shared Docker network, Nginx refreshes the `backend` network alias through Docker's embedded DNS.
+For a temporary CSV-mode container run without PostgreSQL credentials, build the backend image from the preceding section, then start it before Nginx. On the shared Docker network, Nginx refreshes the `backend` network alias through Docker's embedded DNS.
 
 ```bash
 docker network create healthmeal-local
-docker run -d --name healthmeal-local-backend --network healthmeal-local --network-alias backend healthmeal-backend
+docker run -d --name healthmeal-local-backend --network healthmeal-local --network-alias backend -e CATALOGUE_SOURCE=csv healthmeal-backend
 docker run -d --name healthmeal-local-frontend --network healthmeal-local -p 127.0.0.1:8080:8080 healthmeal-frontend
 docker inspect --format '{{.State.Health.Status}}' healthmeal-local-frontend
 curl --fail http://127.0.0.1:8080/healthz
@@ -166,70 +166,39 @@ Open `http://127.0.0.1:8080` before shutting down the containers. The browser us
 
 Vite embeds `VITE_API_URL=/api` in the JavaScript during the image build. Setting the variable on a running Nginx container does not rewrite the bundle. Standalone development still uses the existing API default, and local frontend checks can be run from `frontend/` with Node 24, `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm run build`.
 
-## Run both services with Docker Compose
+## Default PostgreSQL stack
 
-Install Docker Engine with the Compose plugin, or start Docker Desktop. From the repository root, run:
-
-```bash
-docker compose config
-docker compose up --build -d
-docker compose ps
-docker compose logs -f frontend backend
-```
-
-Open http://127.0.0.1:8080 once both services are healthy. If that port is in use, run `HEALTHMEAL_PORT=8081 docker compose up --build -d` and open port 8081.
-
-Compose builds the runtime targets and puts both services on a dedicated bridge network. Only Nginx is published on the host. The browser sends same-origin requests under `/api/`, and Nginx strips that prefix before forwarding to `backend:8000`. The upstream uses Docker DNS at `127.0.0.11` with a five-second cache interval and a two-second upstream connection timeout. During backend downtime, API requests can return `502` or `504`. The frontend liveness endpoint `/healthz` checks Nginx, while `/api/health` exercises the proxy and backend. Compose waits for backend health before starting the frontend. The restart policy is `unless-stopped` so exited services can restart while deliberate stops remain respected.
+Install Docker Engine with Compose or start Docker Desktop. From the repository root, copy the template on first setup only, then fill the three password fields in the ignored `.env`. Generate three distinct values (for example, run `openssl rand -hex 24` once per password and save the outputs privately). Keep the existing database name, administrator and project name if upgrading an existing volume; use the administrator password actually stored there.
 
 ```bash
-curl --fail http://127.0.0.1:8080/healthz
-curl --fail http://127.0.0.1:8080/api/health
-docker compose restart backend
-docker compose stop
-docker compose down
+cp -n .env.example .env
+docker compose config --quiet
+docker compose build
+docker compose up -d --wait --wait-timeout 120
+docker compose ps -a
+docker compose logs db-provision db-prepare
 ```
 
-Use `docker compose up --build -d` again to rebuild after changes. If the site loads but API calls fail, check `docker compose ps` and `docker compose logs frontend backend`. Allow a few seconds for Nginx to refresh DNS after backend replacement. Run the Docker test targets using the backend and frontend commands above. The setup uses local HTTP, and backend feedback is in memory.
+Open http://127.0.0.1:8080. Set `HEALTHMEAL_PORT=8081` in the shell or `.env` to change the loopback port. Only Nginx publishes a port. It serves the frontend and proxies same-origin `/api/` requests to the non-root FastAPI container. PostgreSQL has no host port and shares an internal network only with the API and initialization jobs. `/healthz` checks Nginx and `/api/health` checks the API path. The latter is a liveness check, not a database write-readiness check.
 
-### Optional PostgreSQL infrastructure
+Once PostgreSQL is healthy, `db-provision` authenticates as the administrator and provisions the two restricted logins. Then `db-prepare` uses only migration credentials to run `alembic upgrade head` followed by the transactional seed. The API starts only after successful preparation and reads its snapshot using only the app login. Nginx starts after the API is healthy. The two jobs exit without restart loops. Use `docker compose ps -a` and `docker compose logs db db-provision db-prepare backend` to investigate failures. Do not share rendered Compose output or container inspection dumps: they can contain credentials.
 
-Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` to a unique strong password before running `docker compose --profile database up -d --wait db`. The database is on its own internal network and has no published port. The named volume preserves the PostgreSQL 17 data directory across container recreation. Keep the volume when stopping services. Changing the environment password after initialization does not rotate the stored database password.
+On revision `0001_meals_feedback`, a fresh seed inserts 80 meals. Repeating preparation on an unchanged catalogue inserts zero and leaves all 80 unchanged. A conflicting ID aborts without overwriting existing records. An already-running API can serve recommendations during a database outage, but a new API will not start without a valid PostgreSQL snapshot. There is no CSV fallback.
 
-Regular Compose startup still runs the CSV-backed application. See the [database design](DATABASE-DESIGN.md) for the schema, dependency versions, permissions and session lifecycle.
+### Existing volumes and upgrades
 
-Set distinct values for `POSTGRES_PASSWORD`, `DB_MIGRATION_PASSWORD`, and `DB_APP_PASSWORD` in your ignored `.env`. Create an ignored `.env.migration` containing only `POSTGRES_DB`, `DB_HOST`, `DB_PORT`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`, and `DB_APP_USER` from that file. Run the following from the repository root using the default Compose project name `healthmeal-production-hardening`. Adjust the Docker network name if you use a different project name.
+Run the new commands with the same Compose project name. If needed, set it with `docker compose -p EXISTING_PROJECT` consistently. PostgreSQL still mounts the project-scoped `postgres_data` at the same path. Back up before upgrading. Schedule downtime, stop the old frontend and backend, and remove only the stopped app and initialization containers before running the build and startup commands above. This forces the gates to rerun rather than relying on Compose's reuse of completed job containers:
 
 ```bash
-docker compose --profile database up -d --wait db
-docker compose build backend
-docker run --rm --network healthmeal-production-hardening_database --env-file .env healthmeal-backend:local python -m app.db_admin
-docker run --rm --network healthmeal-production-hardening_database --env-file .env.migration healthmeal-backend:local alembic upgrade head
-docker run --rm --network healthmeal-production-hardening_database --env-file .env.migration healthmeal-backend:local alembic current
+docker compose stop frontend backend
+docker compose rm -f frontend backend db-provision db-prepare
+docker compose build
+docker compose up -d --wait --wait-timeout 120
 ```
 
-Run role provisioning explicitly on new and previously initialized volumes. Existing volumes require the administrator password actually stored in PostgreSQL. Run Alembic once per deployment as a separate task. Revision `0001_meals_feedback` creates the empty tables and their grants. `alembic check` compares the ORM metadata against the migrated database. In a disposable database only, `alembic downgrade base` drops both application tables and their data while retaining the roles and schema.
+Use the same sequence after correcting initialization errors or for future migrations. A plain backend restart does not rerun preparation; neither does it refresh credentials held by the container. Run only one initialization workflow per database at a time. The previous database profile and PostgreSQL overlay are no longer needed. `docker compose down` retains the named volume; never use `down -v` on a database you need.
 
-After applying the migration, seed the PostgreSQL catalogue explicitly using the migration role:
-
-```bash
-docker run --rm --network healthmeal-production-hardening_database --env-file .env.migration healthmeal-backend:local python -m app.utils.seed_catalogue
-```
-
-An empty migrated database imports 80 meals. A repeat with identical records reports 0 inserted and 80 unchanged. The command validates all rows before opening a database connection. A conflicting ID aborts the import and lists the affected IDs. Review the existing rows and source data before retrying. If the command reports a database error, check the database health, migration revision, and migration credentials. A busy catalogue writer can cause a lock timeout. The seed remains on the named volume after container recreation.
-
-The PostgreSQL seed test is opt-in. Run the backend test image on a disposable migrated database network with `HEALTHMEAL_SEED_DB_TEST=1`, migration environment settings, and a database name ending in `_test`. The test requires empty meals and feedback tables and writes synthetic test records.
-
-### Optional PostgreSQL catalogue mode
-
-After provisioning, migrating and seeding the database, set `DB_APP_USER` and `DB_APP_PASSWORD` in the ignored `.env`. Start the stack with:
-
-```bash
-docker compose --profile database -f compose.yaml -f compose.postgres.yaml up --build -d --wait
-```
-
-The override sets `CATALOGUE_SOURCE=postgres` and joins the backend to the private database network. The backend receives application credentials. Regular Compose and standalone startup default to `CATALOGUE_SOURCE=csv`. Unsupported values fail startup. In PostgreSQL mode, missing credentials, connection errors, a missing migration, or an invalid or empty catalogue prevent startup. Check `docker compose logs backend` for the diagnostic.
-
-Each worker caches one startup snapshot. Restart the backend after an approved catalogue change using the same Compose files. An already running worker continues serving recommendations from its snapshot during database downtime. A new worker needs a reachable, seeded database.
+To rotate the migration or application passwords, stop the application, update the corresponding values in `.env`, and run the upgrade sequence. Provisioning changes those stored role passwords; Compose recreates the API with the new application password. For the administrator, change the stored password first using `\\password` in an authorized interactive `psql` session, then update `.env` and rerun startup. Merely changing `POSTGRES_PASSWORD` in `.env` does not update an initialized PostgreSQL volume. Do not change role names on an existing volume without a separate ownership and grants migration.
 
 ### Feedback storage and recovery
 
@@ -238,6 +207,30 @@ CSV mode stores feedback in backend process memory. PostgreSQL mode commits each
 Verify persistence in a disposable database by submitting feedback through `/api/feedback`, checking the row with the migration role, then restarting the backend or recreating the database container with the named volume retained. The opt-in backend test uses `HEALTHMEAL_FEEDBACK_DB_TEST=1` on an isolated seeded database whose name ends in `_test`. To verify recovery, stop only `db`, check that recommendations still work and feedback returns 503, then start `db` and submit again.
 
 Feedback has no effect on ranking or model training. The endpoint accepts anonymous submissions, so duplicate requests, abuse and unbounded growth remain possible. A lost connection during commit can leave an ambiguous outcome. The backend performs no automatic write retries. Browser storage can retain a selection during an outage, with a warning that the service did not confirm it.
+
+### Backup and restore
+
+A named volume keeps data across container replacement. It does not protect against volume deletion, host failure, or accidental writes. Use a logical custom-format archive (`pg_dump -Fc`) to back up the `healthmeal` schema, including the Alembic revision, catalogue, feedback, and object grants. The database administrator can read all three tables and restore their owners and grants. The runtime role cannot make a full backup. The following example uses local PostgreSQL authentication inside the database container and does not put passwords in arguments.
+
+From the repository root, use a protected storage path outside Git. Replace the example archive name with a new name for each backup:
+
+```bash
+mkdir -p backups
+umask 077
+set -o noclobber
+docker compose exec -T db sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -n healthmeal' > backups/healthmeal-YYYYMMDD.dump
+```
+
+Treat the archive as sensitive: it contains feedback and any submitted session identifiers. Restrict access, protect it at rest and in transit, and delete an incomplete archive if a dump fails. The archive does not contain role passwords or cluster-wide roles. On a replacement cluster, provision the original role names and new distinct passwords in its designated application database before restoring to an additional empty database. The archive restores schema ownership and table grants; the separate database's connection and public-schema grants must also be set by role provisioning after restore.
+
+Restore only into a new empty database, never over the normal database without a separately approved recovery plan. Do not use `--clean`, `--create`, or the existing application database name in this exercise. Run the following in the isolated Compose project. `createdb` must succeed; the sequence deliberately stops if the target already exists:
+
+```bash
+docker compose exec -T db sh -ec 'createdb -U "$POSTGRES_USER" healthmeal_restore_test' &&
+  docker compose exec -T db sh -ec 'pg_restore -U "$POSTGRES_USER" -d healthmeal_restore_test --single-transaction --exit-on-error' < backups/healthmeal-YYYYMMDD.dump
+```
+
+Compare ordered catalogue and feedback data and the Alembic revision with the source, then verify grants and start the API against the restored target in the isolated project. Point the app and preparation jobs to the restored database by setting `POSTGRES_DB` for that project and following the upgrade sequence. Keep the original database and archive until the restored instance is verified.
 
 ### Isolated database verification
 
@@ -253,7 +246,7 @@ export DB_MIGRATION_PASSWORD="$(openssl rand -hex 24)"
 export DB_APP_PASSWORD="$(openssl rand -hex 24)"
 docker build --target test -t healthmeal-backend-test backend
 docker run --rm healthmeal-backend-test
-docker compose -p "$project" --profile database up -d --wait db
+docker compose -p "$project" up -d --wait db
 test_client() {
   docker run --rm --network "${project}_database" \
     -e POSTGRES_DB -e HEALTHMEAL_TEST_DB_NAME -e POSTGRES_USER \
@@ -277,16 +270,20 @@ Run `python3 backend/tests/verify_live_catalogue.py http://127.0.0.1:8080/api` a
 
 The Phase 2.6 Compose check matched all 80 catalogue rows and all 49 recommendation results across ten frozen profiles. Browser feedback reached PostgreSQL when available. During a database outage, recommendations stayed visible, and the browser reported that the service could not confirm the feedback. The database and browser checks are described in [DATABASE-DESIGN.md](DATABASE-DESIGN.md).
 
-Remove test containers and networks with `docker compose -p "$project" --profile database -f compose.yaml -f compose.postgres.yaml down`. That command retains volumes. Close the test shell when finished. Use a separate project and fresh test volume for another migration round trip.
+Remove test containers and networks with `docker compose -p "$project" down`. That command retains volumes. Close the test shell when finished. Use a separate project and fresh test volume for another migration round trip.
 
 ### GitHub Codespaces
 
 Use a Codespace with Docker Engine and the Compose plugin. After startup, run `curl --fail http://127.0.0.1:8080/api/health` from the Codespace terminal. In the Ports panel, forward the selected frontend port as **Private** and open the forwarded URL. If the terminal probe fails, check whether the Docker daemon publishes into the Codespace's network namespace. The browser uses same-origin `/api` requests, so forwarding the frontend port is sufficient. Actual Codespaces execution is pending. See [GitHub's port forwarding guide](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).
 
-### Container verification baseline
+### PostgreSQL default verification
+
+The Phase 2.7 stack was verified on Linux ARM64 containers on Docker Desktop, including from a clean Git source snapshot with the reviewed Phase 2.7 changes applied. Fresh startup seeded 80 meals. A volume created with the prior configuration kept its catalogue, synthetic feedback, and revision, and the seed reported zero inserted and 80 unchanged. Comparison of all ten frozen profiles returned the same 49 results in both modes. The current database stack was not verified on emulated or native AMD64 or on Codespaces. See [database verification details](DATABASE-DESIGN.md).
+
+### Phase 1 container verification baseline
 
 The committed container configuration was tested from a clean Git worktree on Docker Desktop. The runtime images built from scratch on Linux ARM64 after two combined builds failed during pip resolution. Sequential builds completed with the existing pins. On ARM64, both Docker test targets passed: 25 backend tests and six frontend tests, including a successful TypeScript check. The production Vite build succeeded.
 
 The Python, Node.js, and Nginx base images publish ARM64 and AMD64 variants. Both runtime images built and ran under AMD64 emulation on the ARM64 host, and both test targets passed there as well. The proxied API matched all 49 saved results across ten profiles on both architectures. Native AMD64 execution remains pending.
 
-The runtime images omit frontend build tooling and backend test dependencies. Application containers run without root privileges, host mounts, or a Docker socket. Nginx suppresses its version in HTTP responses. The service uses a synthetic catalogue and process-local feedback. Dependency vulnerability scanning and additional deployment security controls remain future work.
+The runtime images omit frontend build tooling and backend test dependencies. Application containers run without root privileges, host mounts, or a Docker socket. Nginx suppresses its version in HTTP responses. Dependency vulnerability scanning and additional deployment security controls remain future work.

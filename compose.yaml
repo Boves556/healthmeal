@@ -4,7 +4,17 @@ services:
     build:
       context: ./backend
       target: runtime
-    networks: [app]
+    environment:
+      CATALOGUE_SOURCE: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
+      DB_APP_USER: ${DB_APP_USER:-healthmeal_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}
+    networks: [app, database]
+    depends_on:
+      db:
+        condition: service_healthy
+      db-prepare:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   frontend:
@@ -22,11 +32,10 @@ services:
 
   db:
     image: postgres:17-bookworm
-    profiles: [database]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
       POSTGRES_USER: ${POSTGRES_USER:-healthmeal_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks: [database]
@@ -37,6 +46,41 @@ services:
       timeout: 3s
       retries: 10
       start_period: 10s
+
+  db-provision:
+    image: healthmeal-backend:local
+    pull_policy: never
+    command: ["python", "-m", "app.db_admin"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
+      POSTGRES_USER: ${POSTGRES_USER:-healthmeal_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_MIGRATION_USER: ${DB_MIGRATION_USER:-healthmeal_migrator}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in .env}
+      DB_APP_USER: ${DB_APP_USER:-healthmeal_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}
+    networks: [database]
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db-prepare:
+    image: healthmeal-backend:local
+    pull_policy: never
+    command: ["sh", "-ec", "alembic upgrade head && python -m app.utils.seed_catalogue"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
+      DB_MIGRATION_USER: ${DB_MIGRATION_USER:-healthmeal_migrator}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in .env}
+      DB_APP_USER: ${DB_APP_USER:-healthmeal_app}
+    networks: [database]
+    healthcheck:
+      disable: true
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
 
 networks:
   app:
