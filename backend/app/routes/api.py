@@ -16,7 +16,8 @@ from app.models.schemas import (
     RecommendationResponse,
     UserPreferences,
 )
-from app.services.meal_repository import list_meals, meal_exists
+from app.services.feedback_repository import FeedbackUnavailableError, UnknownMealError, store_feedback
+from app.services.meal_repository import catalogue_source, list_meals, meal_exists
 from app.services.recommender import recommend
 
 
@@ -44,6 +45,14 @@ def recommendations(preferences: UserPreferences) -> RecommendationResponse:
 
 @router.post("/feedback", response_model=FeedbackResponse, status_code=201)
 def feedback(request: FeedbackRequest) -> FeedbackResponse:
+    if catalogue_source() == "postgres":
+        try:
+            count = store_feedback(request)
+        except UnknownMealError:
+            raise HTTPException(status_code=404, detail="Meal ID is unavailable") from None
+        except FeedbackUnavailableError:
+            raise HTTPException(status_code=503, detail="Feedback storage is temporarily unavailable.") from None
+        return FeedbackResponse(status="stored_in_database", stored_feedback_count=count)
     if not meal_exists(request.meal_id):
         raise HTTPException(status_code=404, detail="Meal ID is unavailable")
     feedback_store.append(request)

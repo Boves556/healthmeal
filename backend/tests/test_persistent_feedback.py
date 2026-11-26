@@ -1,0 +1,86 @@
+import os
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.exc import OperationalError, ProgrammingError, TimeoutError
+
+from app.database import database_url
+from app.db_models import FeedbackRecord
+from app.main import app
+from app.services import feedback_repository
+from app.services.meal_repository import load_csv_catalogue
+from app import main
+
+
+@pytest.mark.parametrize(("error", "status", "detail"), [
+    (OperationalError(None, None, Exception("private diagnostic")), 503, "Feedback storage is temporarily unavailable."),
+    (TimeoutError("private diagnostic"), 503, "Feedback storage is temporarily unavailable."),
+    (ProgrammingError(None, None, Exception("private diagnostic")), 500, "An unexpected server error occurred."),
+])
+def test_postgres_commit_failure_is_not_reported_as_success(monkeypatch, error, status, detail):
+    events = []
+
+    @contextmanager
+    def session():
+        def execute(statement):
+            events.append(statement.is_insert)
+            return SimpleNamespace(scalar_one=lambda: 1)
+
+        yield SimpleNamespace(execute=execute)
+        raise error
+
+    monkeypatch.setenv("CATALOGUE_SOURCE", "postgres")
+    monkeypatch.setattr(main, "load_postgres_catalogue", load_csv_catalogue)
+    monkeypatch.setattr(feedback_repository, "database_session", session)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/feedback", json={"meal_id": 1, "feedback_type": "like"})
+    assert events == [True, False]
+    assert response.status_code == status
+    assert response.json() == {"detail": detail}
+
+
+@pytest.mark.skipif(os.environ.get("HEALTHMEAL_FEEDBACK_DB_TEST") != "1", reason="Requires a seeded isolated PostgreSQL test database")
+def test_concurrent_postgres_feedback(monkeypatch):
+    url = database_url("migration")
+    assert url.database and url.database.endswith("_test")
+    engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5})
+    table = FeedbackRecord.__table__
+
+    def read_rows():
+        with engine.connect() as connection:
+            return connection.execute(select(table).order_by(table.c.feedback_id)).mappings().all()
+
+    try:
+        before = read_rows()
+        monkeypatch.setenv("CATALOGUE_SOURCE", "postgres")
+        payloads = [
+            {"meal_id": 1, "feedback_type": kind, "anonymous_session_id": None if index == 0 else f"test-{index}"}
+            for index, kind in enumerate(("like", "dislike", "not_relevant") * 4)
+        ]
+        with TestClient(app) as client:
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                responses = list(pool.map(lambda payload: client.post("/feedback", json=payload), payloads))
+            for response in responses:
+                assert response.status_code == 201
+                assert response.json()["status"] == "stored_in_database"
+            for payload, status in (
+                ({"meal_id": 999999, "feedback_type": "like"}, 404),
+                ({"meal_id": 2147483648, "feedback_type": "like"}, 404),
+                ({"meal_id": 1, "feedback_type": "unknown"}, 422),
+                ({"meal_id": 1, "feedback_type": "like", "anonymous_session_id": "x" * 101}, 422),
+            ):
+                assert client.post("/feedback", json=payload).status_code == status
+            assert client.post("/feedback", json={"meal_id": 1, "feedback_type": "like"}).status_code == 201
+        after = read_rows()
+        added = after[len(before):]
+        assert after[:len(before)] == before
+        assert len({row["feedback_id"] for row in added}) == len(added) == 13
+        assert all(row["created_at"].utcoffset() is not None for row in added)
+        assert {row["feedback_type"] for row in added} == {"like", "dislike", "not_relevant"}
+        assert {row["anonymous_session_id"] for row in added} == {p["anonymous_session_id"] for p in payloads}
+    finally:
+        engine.dispose()

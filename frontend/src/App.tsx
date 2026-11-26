@@ -102,13 +102,14 @@ function App() {
   }
 
   async function recordFeedback(mealId: number, feedbackType: FeedbackType) {
+    setError("")
     const next = { ...feedback, [mealId]: feedbackType }
     setFeedback(next)
     localStorage.setItem("healthmeal-feedback", JSON.stringify(next))
     try {
       await sendFeedback(mealId, feedbackType)
     } catch {
-      setError("Your feedback was saved in this browser, but the service could not receive it.")
+      setError("Your feedback was saved in this browser. The service did not confirm it.")
     }
   }
 
@@ -359,7 +360,7 @@ function About() {
       <div className="about-grid">
         <article><span>01</span><h2>How it works</h2><p>The service first removes synthetic records that conflict with selected diet, allergy, calorie, and preparation-time constraints. It then compares the remaining meal features with the submitted profile and applies documented preference weights.</p></article>
         <article><span>02</span><h2>Data limitations</h2><p>The catalogue contains 80 synthetic records. Nutrition values, ingredient lists, tags, and allergen categories were created for demonstration and have not been validated against clinical or food-composition data.</p></article>
-        <article><span>03</span><h2>Privacy</h2><p>No account, name, medical record, or contact detail is requested. Recommendation preferences are sent to the local API. Feedback is kept in browser storage and temporarily in backend memory.</p></article>
+        <article><span>03</span><h2>Privacy</h2><p>No account, name, medical record, or contact detail is requested. Recommendation preferences are sent to the local API. Feedback is kept in browser storage and sent to the backend, where PostgreSQL mode stores it persistently.</p></article>
         <article><span>04</span><h2>Health disclaimer</h2><p>The system cannot determine whether a meal is safe or appropriate for an individual. It does not diagnose, prescribe, prevent disease, or replace advice from a physician or registered dietitian.</p></article>
       </div>
     </section>

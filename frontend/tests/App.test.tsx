@@ -100,3 +100,14 @@ test("stores feedback selection in local storage", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Like Classic Chicken Quinoa Salad" }))
   await waitFor(() => expect(localStorage.getItem("healthmeal-feedback")).toContain('"1":"like"'))
 })
+
+test("warns when feedback only reaches browser storage", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementationOnce(successResponse).mockResolvedValue({
+    ok: false,
+    json: () => Promise.resolve({ detail: "Feedback storage is temporarily unavailable." })
+  } as Response)
+  const user = await openForm()
+  await user.click(screen.getByRole("button", { name: "Show my recommendations" }))
+  await user.click(await screen.findByRole("button", { name: "Like Classic Chicken Quinoa Salad" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("The service did not confirm it.")
+})

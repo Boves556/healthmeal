@@ -215,7 +215,7 @@ After applying the migration, seed the PostgreSQL catalogue explicitly using the
 docker run --rm --network healthmeal-production-hardening_database --env-file .env.migration healthmeal-backend:local python -m app.utils.seed_catalogue
 ```
 
-An empty migrated database imports 80 meals. A repeat with identical records reports 0 inserted and 80 unchanged. The command validates all rows before opening a database connection. A conflicting ID aborts the import and lists the affected IDs. Review the existing rows and source data before retrying. If the command reports a database error, check the database health, migration revision, and migration credentials. A busy catalogue writer can cause a lock timeout. The seed remains on the named volume after container recreation. The live recommender still uses its CSV catalogue, and API feedback is still held in memory.
+An empty migrated database imports 80 meals. A repeat with identical records reports 0 inserted and 80 unchanged. The command validates all rows before opening a database connection. A conflicting ID aborts the import and lists the affected IDs. Review the existing rows and source data before retrying. If the command reports a database error, check the database health, migration revision, and migration credentials. A busy catalogue writer can cause a lock timeout. The seed remains on the named volume after container recreation.
 
 The PostgreSQL seed test is opt-in. Run the backend test image on a disposable migrated database network with `HEALTHMEAL_SEED_DB_TEST=1`, migration environment settings, and a database name ending in `_test`. The test requires empty meals and feedback tables and writes synthetic test records.
 
@@ -229,7 +229,15 @@ docker compose --profile database -f compose.yaml -f compose.postgres.yaml up --
 
 The override sets `CATALOGUE_SOURCE=postgres` and joins the backend to the private database network. The backend receives application credentials. Regular Compose and standalone startup default to `CATALOGUE_SOURCE=csv`. Unsupported values fail startup. In PostgreSQL mode, missing credentials, connection errors, a missing migration, or an invalid or empty catalogue prevent startup. Check `docker compose logs backend` for the diagnostic.
 
-Each worker caches one startup snapshot. Restart the backend after an approved catalogue change using the same Compose files. An already running worker continues using its loaded snapshot during database downtime. A new worker needs a reachable, seeded database. Feedback remains in process memory in either mode.
+Each worker caches one startup snapshot. Restart the backend after an approved catalogue change using the same Compose files. An already running worker continues serving recommendations from its snapshot during database downtime. A new worker needs a reachable, seeded database.
+
+### Feedback storage and recovery
+
+CSV mode stores feedback in backend process memory. PostgreSQL mode commits each submission to the existing feedback table and returns HTTP 201 with `status: stored_in_database` and the count visible to that transaction. Concurrent requests can report the same count. PostgreSQL validates the meal reference at write time. Unknown meal IDs return 404, invalid payloads return 422, temporary database failures return a sanitized 503, and unexpected failures return 500.
+
+Verify persistence in a disposable database by submitting feedback through `/api/feedback`, checking the row with the migration role, then restarting the backend or recreating the database container with the named volume retained. The opt-in backend test uses `HEALTHMEAL_FEEDBACK_DB_TEST=1` on an isolated seeded database whose name ends in `_test`. To verify recovery, stop only `db`, check that recommendations still work and feedback returns 503, then start `db` and submit again.
+
+Feedback has no effect on ranking or model training. The endpoint accepts anonymous submissions, so duplicate requests, abuse and unbounded growth remain possible. A lost connection during commit can leave an ambiguous outcome. The backend performs no automatic write retries. Browser storage can retain a selection during an outage, with a warning that the service did not confirm it.
 
 ### GitHub Codespaces
 

@@ -1,6 +1,6 @@
 # PostgreSQL schema proposal
 
-Phase 2.1 provisions PostgreSQL. Phase 2.2 implements the tables below in revision `0001_meals_feedback`, inside the dedicated `healthmeal` schema. Phase 2.4 adds opt-in PostgreSQL catalogue reads. The default catalogue remains CSV, and feedback remains in process memory.
+Phase 2.1 provisions PostgreSQL. Phase 2.2 implements the tables below in revision `0001_meals_feedback`, inside the dedicated `healthmeal` schema. Phase 2.4 adds opt-in PostgreSQL catalogue reads. Phase 2.5 persists feedback in PostgreSQL mode. CSV remains the default and keeps feedback in process memory.
 
 ## Meals
 
@@ -49,3 +49,9 @@ The migration role takes a transaction-scoped table lock that allows ordinary ca
 ## Catalogue snapshot
 
 The FastAPI lifespan loads PostgreSQL through the application role on a worker thread and releases the session before serving requests. Each process holds its own validated snapshot. Callers receive copies, including copies of ingredient, allergen and tag lists. Restart all backend workers after changing the catalogue. Once loaded, a snapshot can serve reads during a database outage. Startup fails if a fresh snapshot cannot be loaded.
+
+## Feedback writes
+
+The synchronous feedback route uses the pooled application session in PostgreSQL mode. The repository inserts and counts feedback IDs in one transaction. Success reaches the caller after commit. Exceptions roll back the transaction and release the session. The foreign key resolves stale snapshot membership at write time. Concurrent submissions receive distinct generated IDs. The count is a transaction observation and can repeat across concurrent responses.
+
+The existing grants cover insert and count. The API role cannot read session IDs, update or delete feedback, or change the catalogue or schema. During an outage, the endpoint responds with a sanitized 503 and performs no fallback write. Pool pre-ping supports connection recovery when PostgreSQL returns. A commit connection loss can be ambiguous, so submissions are never retried automatically. Retention and abuse controls remain future work.
