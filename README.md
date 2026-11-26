@@ -209,6 +209,16 @@ docker run --rm --network healthmeal-production-hardening_database --env-file .e
 
 Run role provisioning explicitly on new and previously initialized volumes. Existing volumes require the administrator password actually stored in PostgreSQL. Run Alembic once per deployment as a separate task. Revision `0001_meals_feedback` creates the empty tables and their grants. `alembic check` compares the ORM metadata against the migrated database. In a disposable database only, `alembic downgrade base` drops both application tables and their data while retaining the roles and schema.
 
+After applying the migration, seed the PostgreSQL catalogue explicitly using the migration role:
+
+```bash
+docker run --rm --network healthmeal-production-hardening_database --env-file .env.migration healthmeal-backend:local python -m app.utils.seed_catalogue
+```
+
+An empty migrated database imports 80 meals. A repeat with identical records reports 0 inserted and 80 unchanged. The command validates all rows before opening a database connection. A conflicting ID aborts the import and lists the affected IDs. Review the existing rows and source data before retrying. If the command reports a database error, check the database health, migration revision, and migration credentials. A busy catalogue writer can cause a lock timeout. The seed remains on the named volume after container recreation. The live recommender still uses its CSV catalogue, and API feedback is still held in memory.
+
+The PostgreSQL seed test is opt-in. Run the backend test image on a disposable migrated database network with `HEALTHMEAL_SEED_DB_TEST=1`, migration environment settings, and a database name ending in `_test`. The test requires empty meals and feedback tables and writes synthetic test records.
+
 ### GitHub Codespaces
 
 Use a Codespace with Docker Engine and the Compose plugin. After startup, run `curl --fail http://127.0.0.1:8080/api/health` from the Codespace terminal. In the Ports panel, forward the selected frontend port as **Private** and open the forwarded URL. If the terminal probe fails, check whether the Docker daemon publishes into the Codespace's network namespace. The browser uses same-origin `/api` requests, so forwarding the frontend port is sufficient. Actual Codespaces execution is pending. See [GitHub's port forwarding guide](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).
