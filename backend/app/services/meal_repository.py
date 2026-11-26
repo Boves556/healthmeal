@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -15,6 +16,19 @@ BOOLEAN_COLUMNS = (
     "vegetarian", "vegan", "gluten_free", "lactose_free", "nut_free",
     "low_sugar", "high_protein", "weight_loss_friendly", "balanced",
 )
+_postgres_snapshot: pd.DataFrame | None = None
+
+
+def catalogue_source() -> str:
+    source = os.environ.get("CATALOGUE_SOURCE", "csv")
+    if source not in ("csv", "postgres"):
+        raise ValueError("CATALOGUE_SOURCE must be csv or postgres.")
+    return source
+
+
+def set_postgres_snapshot(frame: pd.DataFrame | None) -> None:
+    global _postgres_snapshot
+    _postgres_snapshot = frame
 
 
 def _split_list(value: object) -> list[str]:
@@ -24,13 +38,24 @@ def _split_list(value: object) -> list[str]:
 
 
 @lru_cache(maxsize=1)
-def load_meals() -> pd.DataFrame:
+def load_csv_catalogue() -> pd.DataFrame:
     frame = pd.read_csv(DATASET_PATH)
     for column in LIST_COLUMNS:
         frame[column] = frame[column].apply(_split_list)
     for column in BOOLEAN_COLUMNS:
         if frame[column].dtype != bool:
             frame[column] = frame[column].map({"True": True, "False": False})
+    return frame
+
+
+def load_meals() -> pd.DataFrame:
+    if catalogue_source() == "csv":
+        return load_csv_catalogue()
+    if _postgres_snapshot is None:
+        raise RuntimeError("PostgreSQL catalogue has not been loaded.")
+    frame = _postgres_snapshot.copy(deep=True)
+    for column in LIST_COLUMNS:
+        frame[column] = frame[column].map(list)
     return frame
 
 

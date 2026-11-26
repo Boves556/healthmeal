@@ -219,6 +219,18 @@ An empty migrated database imports 80 meals. A repeat with identical records rep
 
 The PostgreSQL seed test is opt-in. Run the backend test image on a disposable migrated database network with `HEALTHMEAL_SEED_DB_TEST=1`, migration environment settings, and a database name ending in `_test`. The test requires empty meals and feedback tables and writes synthetic test records.
 
+### Optional PostgreSQL catalogue mode
+
+After provisioning, migrating and seeding the database, set `DB_APP_USER` and `DB_APP_PASSWORD` in the ignored `.env`. Start the stack with:
+
+```bash
+docker compose --profile database -f compose.yaml -f compose.postgres.yaml up --build -d --wait
+```
+
+The override sets `CATALOGUE_SOURCE=postgres` and joins the backend to the private database network. The backend receives application credentials. Regular Compose and standalone startup default to `CATALOGUE_SOURCE=csv`. Unsupported values fail startup. In PostgreSQL mode, missing credentials, connection errors, a missing migration, or an invalid or empty catalogue prevent startup. Check `docker compose logs backend` for the diagnostic.
+
+Each worker caches one startup snapshot. Restart the backend after an approved catalogue change using the same Compose files. An already running worker continues using its loaded snapshot during database downtime. A new worker needs a reachable, seeded database. Feedback remains in process memory in either mode.
+
 ### GitHub Codespaces
 
 Use a Codespace with Docker Engine and the Compose plugin. After startup, run `curl --fail http://127.0.0.1:8080/api/health` from the Codespace terminal. In the Ports panel, forward the selected frontend port as **Private** and open the forwarded URL. If the terminal probe fails, check whether the Docker daemon publishes into the Codespace's network namespace. The browser uses same-origin `/api` requests, so forwarding the frontend port is sufficient. Actual Codespaces execution is pending. See [GitHub's port forwarding guide](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).

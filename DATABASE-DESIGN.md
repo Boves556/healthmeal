@@ -1,6 +1,6 @@
 # PostgreSQL schema proposal
 
-Phase 2.1 provisions PostgreSQL. Phase 2.2 implements the tables below in revision `0001_meals_feedback`, inside the dedicated `healthmeal` schema. The application still reads the original CSV and stores feedback in process memory.
+Phase 2.1 provisions PostgreSQL. Phase 2.2 implements the tables below in revision `0001_meals_feedback`, inside the dedicated `healthmeal` schema. Phase 2.4 adds opt-in PostgreSQL catalogue reads. The default catalogue remains CSV, and feedback remains in process memory.
 
 ## Meals
 
@@ -18,7 +18,7 @@ All columns are NOT NULL. The CSV contains 80 unique IDs. Only allergens have bl
 | low_sugar, high_protein, weight_loss_friendly, balanced | boolean | Four curated recommendation goal flags |
 | ingredients, allergens, tags | text[] | Ordered ingredient names, allergen categories, and descriptive tags. Use an empty array for an empty list. Validate one-dimensional lists with nonblank, non-null elements during seeding. |
 
-Use the primary-key index for lookups and `ORDER BY meal_id` for catalogue reads. The later repository should reproduce the CSV loader's column names, numeric and Boolean dtypes, and Python lists. PostgreSQL arrays preserve element order. No array or meal-type index is proposed because the ranker consumes a catalogue snapshot and filters in pandas. Preserve the existing score and ID tie-break and verify all ten profiles before switching storage.
+Use the primary-key index for lookups and `ORDER BY meal_id` for catalogue reads. The PostgreSQL repository returns the existing column order, numeric and Boolean dtypes, and ordered Python lists. Whole nutrient columns use int64 like the existing CSV. Fractional columns use float64 after a decimal round-trip check. No array or meal-type index is needed because the ranker consumes a catalogue snapshot and filters in pandas.
 
 ## Feedback
 
@@ -44,4 +44,8 @@ Runtime credentials come from separate environment settings and SQLAlchemy build
 
 The seed command reads the version-controlled CSV, preserving text, Booleans, ordered lists, and exact decimal grams. Its parser shares list normalization and catalogue field groups with the existing loader. It checks the header, record width, unique positive IDs, integer bounds, decimal scale, and required fields before using the database. Blank allergen values become empty arrays.
 
-The migration role takes a transaction-scoped table lock that allows ordinary catalogue reads and serializes writers. The command compares complete rows for matching IDs and inserts only missing records. Conflicts or database errors abort the transaction. Existing rows outside the input and existing feedback are preserved. No migrations or seeding run during API startup. The catalogue remains a deployment snapshot and the live recommender still reads the CSV.
+The migration role takes a transaction-scoped table lock that allows ordinary catalogue reads and serializes writers. The command compares complete rows for matching IDs and inserts only missing records. Conflicts or database errors abort the transaction. Existing rows outside the input and existing feedback are preserved. Migrations and seeding run as explicit commands.
+
+## Catalogue snapshot
+
+The FastAPI lifespan loads PostgreSQL through the application role on a worker thread and releases the session before serving requests. Each process holds its own validated snapshot. Callers receive copies, including copies of ingredient, allergen and tag lists. Restart all backend workers after changing the catalogue. Once loaded, a snapshot can serve reads during a database outage. Startup fails if a fresh snapshot cannot be loaded.
