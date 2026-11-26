@@ -191,6 +191,12 @@ docker compose down
 
 Use `docker compose up --build -d` again to rebuild after changes. If the site loads but API calls fail, check `docker compose ps` and `docker compose logs frontend backend`. Allow a few seconds for Nginx to refresh DNS after backend replacement. Run the Docker test targets using the backend and frontend commands above. The setup uses local HTTP, and backend feedback is in memory.
 
+### Optional PostgreSQL infrastructure
+
+Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` to a unique strong password before running `docker compose --profile database up -d --wait db`. The database is on its own internal network and has no published port. The named volume preserves the PostgreSQL 17 data directory across container recreation. Keep the volume when stopping services. Changing the environment password after initialization does not rotate the stored database password.
+
+Regular Compose startup still runs the CSV-backed application. See [the proposed database schema](DATABASE-DESIGN.md) for the next migration step.
+
 ### GitHub Codespaces
 
 Use a Codespace with Docker Engine and the Compose plugin. After startup, run `curl --fail http://127.0.0.1:8080/api/health` from the Codespace terminal. In the Ports panel, forward the selected frontend port as **Private** and open the forwarded URL. If the terminal probe fails, check whether the Docker daemon publishes into the Codespace's network namespace. The browser uses same-origin `/api` requests, so forwarding the frontend port is sufficient. Actual Codespaces execution is pending. See [GitHub's port forwarding guide](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).
