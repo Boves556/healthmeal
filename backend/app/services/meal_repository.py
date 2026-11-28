@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import logging
 import os
 from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
+from app.logging_config import log_event
 from app.models.schemas import Meal
 
 
@@ -17,6 +19,7 @@ BOOLEAN_COLUMNS = (
     "low_sugar", "high_protein", "weight_loss_friendly", "balanced",
 )
 _postgres_snapshot: pd.DataFrame | None = None
+logger = logging.getLogger("healthmeal.catalogue")
 
 
 def catalogue_source() -> str:
@@ -39,12 +42,17 @@ def _split_list(value: object) -> list[str]:
 
 @lru_cache(maxsize=1)
 def load_csv_catalogue() -> pd.DataFrame:
-    frame = pd.read_csv(DATASET_PATH)
-    for column in LIST_COLUMNS:
-        frame[column] = frame[column].apply(_split_list)
-    for column in BOOLEAN_COLUMNS:
-        if frame[column].dtype != bool:
-            frame[column] = frame[column].map({"True": True, "False": False})
+    try:
+        frame = pd.read_csv(DATASET_PATH)
+        for column in LIST_COLUMNS:
+            frame[column] = frame[column].apply(_split_list)
+        for column in BOOLEAN_COLUMNS:
+            if frame[column].dtype != bool:
+                frame[column] = frame[column].map({"True": True, "False": False})
+    except Exception:
+        log_event(logger, logging.ERROR, "catalogue.load_failed", catalogue_source="csv", operation="load_catalogue", reason="invalid_catalogue")
+        raise
+    log_event(logger, logging.INFO, "catalogue.loaded", catalogue_source="csv", record_count=len(frame))
     return frame
 
 

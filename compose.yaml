@@ -1,10 +1,18 @@
+x-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   backend:
+    logging: *bounded-logging
     image: healthmeal-backend:local
     build:
       context: ./backend
       target: runtime
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       CATALOGUE_SOURCE: postgres
       POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
       DB_APP_USER: ${DB_APP_USER:-healthmeal_app}
@@ -18,6 +26,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    logging: *bounded-logging
     image: healthmeal-frontend:local
     build:
       context: ./frontend
@@ -31,7 +40,9 @@ services:
     restart: unless-stopped
 
   db:
+    logging: *bounded-logging
     image: postgres:17-bookworm
+    command: ["postgres", "-c", "log_statement=none", "-c", "log_min_duration_statement=-1", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
       POSTGRES_USER: ${POSTGRES_USER:-healthmeal_admin}
@@ -48,10 +59,12 @@ services:
       start_period: 10s
 
   db-provision:
+    logging: *bounded-logging
     image: healthmeal-backend:local
     pull_policy: never
     command: ["python", "-m", "app.db_admin"]
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
       POSTGRES_USER: ${POSTGRES_USER:-healthmeal_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -67,10 +80,12 @@ services:
         condition: service_healthy
 
   db-prepare:
+    logging: *bounded-logging
     image: healthmeal-backend:local
     pull_policy: never
-    command: ["sh", "-ec", "alembic upgrade head && python -m app.utils.seed_catalogue"]
+    command: ["sh", "-ec", "python -m app.migrate && python -m app.utils.seed_catalogue"]
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
       DB_MIGRATION_USER: ${DB_MIGRATION_USER:-healthmeal_migrator}
       DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in .env}

@@ -1,9 +1,13 @@
-import sys
+import logging
 
 import psycopg
 from psycopg import sql
 
 from app.database import database_url
+from app.logging_config import configure_logging, log_event, sqlstate_of
+
+
+logger = logging.getLogger("healthmeal.database")
 
 
 def provision_roles() -> None:
@@ -44,15 +48,17 @@ def provision_roles() -> None:
 
 
 def main() -> int:
+    configure_logging("db-provision")
     try:
         provision_roles()
-    except ValueError as exc:
-        print(str(exc), file=sys.stderr)
+    except ValueError:
+        log_event(logger, logging.ERROR, "database.provision_failed", operation="provision", reason="invalid_configuration")
         return 1
-    except psycopg.Error as exc:
-        print(f"Role provisioning failed (SQLSTATE {exc.sqlstate or 'unavailable'}). Check connection settings and administrator permissions.", file=sys.stderr)
+    except Exception as exc:
+        log_event(logger, logging.ERROR, "database.provision_failed", operation="provision",
+                  reason="database_error" if isinstance(exc, psycopg.Error) else "internal_error", sqlstate=sqlstate_of(exc))
         return 1
-    print("HealthMeal database roles and schema are ready.")
+    log_event(logger, logging.INFO, "database.provisioned", operation="provision")
     return 0
 
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.models.schemas import (
     Allergy,
@@ -39,23 +39,30 @@ def meals(
 
 
 @router.post("/recommendations", response_model=RecommendationResponse)
-def recommendations(preferences: UserPreferences) -> RecommendationResponse:
-    return recommend(preferences)
+def recommendations(preferences: UserPreferences, request: Request) -> RecommendationResponse:
+    result = recommend(preferences)
+    request.state.log_event = "recommendation.completed"
+    return result
 
 
 @router.post("/feedback", response_model=FeedbackResponse, status_code=201)
-def feedback(request: FeedbackRequest) -> FeedbackResponse:
+def feedback(request: FeedbackRequest, http_request: Request) -> FeedbackResponse:
     if catalogue_source() == "postgres":
         try:
             count = store_feedback(request)
         except UnknownMealError:
             raise HTTPException(status_code=404, detail="Meal ID is unavailable") from None
-        except FeedbackUnavailableError:
+        except FeedbackUnavailableError as exc:
+            http_request.state.log_reason = "database_unavailable"
+            http_request.state.log_operation = "store_feedback"
+            http_request.state.log_sqlstate = exc.args[0] if exc.args else None
             raise HTTPException(status_code=503, detail="Feedback storage is temporarily unavailable.") from None
+        http_request.state.log_event = "feedback.persisted"
         return FeedbackResponse(status="stored_in_database", stored_feedback_count=count)
     if not meal_exists(request.meal_id):
         raise HTTPException(status_code=404, detail="Meal ID is unavailable")
     feedback_store.append(request)
+    http_request.state.log_event = "feedback.recorded"
     return FeedbackResponse(status="stored_in_memory", stored_feedback_count=len(feedback_store))
 
 

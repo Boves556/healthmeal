@@ -39,7 +39,7 @@ cd backend
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-test.txt
-CATALOGUE_SOURCE=csv uvicorn app.main:app --reload
+CATALOGUE_SOURCE=csv python -m app.server --reload
 ```
 
 In a second terminal at the repository root, use Node.js 24 and pnpm:
@@ -118,3 +118,9 @@ The offline evaluation used [10 predefined profiles](backend/evaluation/profiles
 The ingredient, allergen, and nutrition records are synthetic. Filters cannot account for incomplete labels or cross-contamination. The evaluation checks a small, fixed set of profiles; it does not demonstrate clinical safety, user satisfaction, or real-world performance.
 
 The app does not require an account or request medical records. Feedback is unauthenticated, and PostgreSQL mode retains submissions without an automatic retention policy. Do not enter personal information in an optional API session identifier.
+
+## Logging
+
+The backend and database initialization jobs write one JSON record per line to stdout. Set `LOG_LEVEL` to `DEBUG`, `INFO` (default), `WARNING`, `ERROR`, or `CRITICAL`. View records with `docker compose logs backend db-provision db-prepare frontend`. Compose uses Docker's `json-file` driver with up to three 10 MB files per container. PostgreSQL keeps its native diagnostics and does not log statements during normal operation.
+
+Every API response includes a server-generated `X-Request-ID`. Look up that ID in the backend log for the route template, status, and elapsed time. Successful API health checks are logged at `DEBUG`. Logs omit payloads, query strings, credentials, and raw exception text. Nginx only logs sanitized API proxy failures; these may have no request ID because the backend never responded. Nginx request-level error diagnostics are suppressed to prevent them from exposing the URL. This setup has no centralized retention or tracing.

@@ -3,6 +3,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError, TimeoutError
 
 from app.database import database_session
 from app.db_models import FeedbackRecord
+from app.logging_config import sqlstate_of
 from app.models.schemas import FeedbackRequest
 
 
@@ -25,7 +26,7 @@ def store_feedback(request: FeedbackRequest) -> int:
     except TimeoutError:
         raise FeedbackUnavailableError from None
     except DBAPIError as exc:
-        state = getattr(exc.orig, "sqlstate", None)
+        state = sqlstate_of(exc)
         if state == "23503":
             raise UnknownMealError from None
         if (
@@ -33,6 +34,6 @@ def store_feedback(request: FeedbackRequest) -> int:
             or (state and (state.startswith("08") or state in {"57P01", "57P02", "57P03"}))
             or (state is None and isinstance(exc, OperationalError))
         ):
-            raise FeedbackUnavailableError from None
+            raise FeedbackUnavailableError(state) from None
         raise RuntimeError("Unexpected PostgreSQL feedback error.") from None
     return count

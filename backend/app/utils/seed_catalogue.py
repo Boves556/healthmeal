@@ -1,6 +1,6 @@
 import argparse
 import csv
-import sys
+import logging
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -10,11 +10,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import database_url
 from app.db_models import NUTRIENTS, MealRecord
+from app.logging_config import configure_logging, log_event, sqlstate_of
 from app.services.meal_repository import BOOLEAN_COLUMNS, DATASET_PATH, LIST_COLUMNS, _split_list
 
 
 MEALS = MealRecord.__table__
 FIELDS = tuple(MEALS.columns.keys())
+logger = logging.getLogger("healthmeal.catalogue")
+
+
+class CatalogueConflict(ValueError):
+    pass
 
 
 def parse_value(field: str, raw: str) -> object:
@@ -81,7 +87,7 @@ def seed_catalogue(engine: Engine, path: Path = DATASET_PATH) -> tuple[int, int]
         }
         conflicts = [r["meal_id"] for r in records if r["meal_id"] in existing and r != existing[r["meal_id"]]]
         if conflicts:
-            raise ValueError(f"Conflicting existing meal IDs: {', '.join(map(str, conflicts))}.")
+            raise CatalogueConflict(f"Conflicting existing meal IDs: {', '.join(map(str, conflicts))}.")
         missing = [row for row in records if row["meal_id"] not in existing]
         if missing:
             connection.execute(MEALS.insert(), missing)
@@ -89,6 +95,7 @@ def seed_catalogue(engine: Engine, path: Path = DATASET_PATH) -> tuple[int, int]
 
 
 def main() -> int:
+    configure_logging("db-prepare")
     parser = argparse.ArgumentParser(description="Import meals into a migrated HealthMeal database.")
     parser.add_argument("--csv", type=Path, default=DATASET_PATH)
     args = parser.parse_args()
@@ -96,20 +103,22 @@ def main() -> int:
     try:
         engine = create_engine(database_url("migration"), hide_parameters=True, connect_args={"connect_timeout": 5})
         inserted, unchanged = seed_catalogue(engine, args.csv)
-    except ValueError as exc:
-        print(f"Catalogue seed failed: {exc}", file=sys.stderr)
+    except CatalogueConflict:
+        log_event(logger, logging.ERROR, "catalogue.seed_failed", operation="seed", reason="catalogue_conflict")
         return 1
-    except (OSError, UnicodeError, csv.Error):
-        print("Catalogue seed failed: unable to read a valid UTF-8 CSV.", file=sys.stderr)
+    except (OSError, ValueError, csv.Error):
+        log_event(logger, logging.ERROR, "catalogue.seed_failed", operation="seed",
+                  reason="invalid_configuration" if engine is None else "invalid_source")
         return 1
-    except SQLAlchemyError as exc:
-        state = getattr(getattr(exc, "orig", None), "sqlstate", None)
-        print(f"Catalogue seed failed (SQLSTATE {state or 'unavailable'}). Check connectivity, permissions, and migration state.", file=sys.stderr)
+    except Exception as exc:
+        log_event(logger, logging.ERROR, "catalogue.seed_failed", operation="seed",
+                  reason="database_error" if isinstance(exc, SQLAlchemyError) else "internal_error", sqlstate=sqlstate_of(exc))
         return 1
     finally:
         if engine is not None:
             engine.dispose()
-    print(f"Catalogue seed complete: {inserted} inserted, {unchanged} unchanged.")
+    log_event(logger, logging.INFO, "catalogue.seeded", operation="seed", record_count=inserted,
+              unchanged_count=unchanged)
     return 0
 
 
