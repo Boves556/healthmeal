@@ -46,7 +46,13 @@ def application_engine() -> Engine:
         pool_size=5,
         max_overflow=0,
         pool_timeout=5,
-        connect_args={"connect_timeout": 5},
+        connect_args={
+            "connect_timeout": 5,
+            "options": "-c statement_timeout=15000",
+            "keepalives_idle": 15,
+            "keepalives_interval": 5,
+            "keepalives_count": 3,
+        },
         hide_parameters=True,
     )
 
@@ -60,3 +66,8 @@ def application_sessions() -> sessionmaker[Session]:
 def database_session() -> Iterator[Session]:
     with application_sessions().begin() as session:
         yield session
+
+
+def dispose_application_pool() -> None:
+    if application_engine.cache_info().currsize:
+        application_engine().dispose()

@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.models.schemas import (
     Allergy,
@@ -17,7 +19,8 @@ from app.models.schemas import (
     UserPreferences,
 )
 from app.services.feedback_repository import FeedbackUnavailableError, UnknownMealError, store_feedback
-from app.services.meal_repository import catalogue_source, list_meals, meal_exists
+from app.services.meal_repository import catalogue_source, list_meals, load_csv_catalogue, meal_exists
+from app.services.readiness import database_ready
 from app.services.recommender import recommend
 
 
@@ -28,6 +31,22 @@ feedback_store: list[FeedbackRequest] = []
 @router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "application": "HealthMeal Recommender"}
+
+
+@router.get("/ready", responses={503: {"description": "Service not ready"}})
+async def ready(request: Request) -> JSONResponse:
+    source = getattr(request.app.state, "active_catalogue_source", None)
+    available = False
+    if source == "postgres":
+        available = await database_ready()
+        if not available:
+            request.state.log_reason = "database_unavailable"
+    elif source == "csv":
+        try:
+            available = not (await run_in_threadpool(load_csv_catalogue)).empty
+        except (OSError, ValueError, KeyError):
+            available = False
+    return JSONResponse({"status": "ready" if available else "not_ready"}, status_code=200 if available else 503)
 
 
 @router.get("/meals", response_model=list[Meal])

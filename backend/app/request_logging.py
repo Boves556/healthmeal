@@ -80,7 +80,7 @@ class RequestLoggingMiddleware:
                     fields["sqlstate"] = state.get("log_sqlstate")
                 else:
                     event = state.get("log_event", "request.completed")
-                    level = logging.DEBUG if route == "/health" else logging.INFO
+                    level = logging.DEBUG if route in {"/health", "/ready"} else logging.INFO
                 log_event(logger, level, event, **fields)
             finally:
                 request_id.reset(token)

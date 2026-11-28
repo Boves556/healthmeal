@@ -31,7 +31,7 @@ def store_feedback(request: FeedbackRequest) -> int:
             raise UnknownMealError from None
         if (
             exc.connection_invalidated
-            or (state and (state.startswith("08") or state in {"57P01", "57P02", "57P03"}))
+            or (state and (state.startswith("08") or state in {"57014", "57P01", "57P02", "57P03"}))
             or (state is None and isinstance(exc, OperationalError))
         ):
             raise FeedbackUnavailableError(state) from None

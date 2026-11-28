@@ -59,6 +59,7 @@ For Compose, prefix each route below with `/api`. In standalone development, int
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/health` | Check API liveness |
+| GET | `/ready` | Check startup, catalogue availability, and PostgreSQL connectivity when used |
 | GET | `/meals` | List meals, with optional meal type and diet filters |
 | GET | `/metadata` | List supported goals, diets, meal types, and allergens |
 | POST | `/recommendations` | Validate a preference profile and return ranked meals |
@@ -118,6 +119,14 @@ The offline evaluation used [10 predefined profiles](backend/evaluation/profiles
 The ingredient, allergen, and nutrition records are synthetic. Filters cannot account for incomplete labels or cross-contamination. The evaluation checks a small, fixed set of profiles; it does not demonstrate clinical safety, user satisfaction, or real-world performance.
 
 The app does not require an account or request medical records. Feedback is unauthenticated, and PostgreSQL mode retains submissions without an automatic retention policy. Do not enter personal information in an optional API session identifier.
+
+## Health checks and reliability
+
+`/api/health` checks that the API responds. `/api/ready` checks startup and catalogue availability, then runs an authenticated `SELECT 1` in PostgreSQL mode with a three-second deadline. CSV mode does not contact PostgreSQL. Readiness does not prove that the write path has spare pool capacity or that a transaction will commit.
+
+Docker uses API liveness, Nginx's `/healthz`, and PostgreSQL's `pg_isready`. Startup still waits for both initialization jobs. During a database outage the API stays live, readiness and feedback return `503`, and recommendations use the loaded catalogue. An unhealthy Docker status does not itself restart a container.
+
+The application pool keeps five connections with no overflow, five-second checkout and connect timeouts, and a 15-second server-side limit per statement. TCP keepalives help detect silent failures; these settings are not one end-to-end request deadline. Nginx allows two seconds to connect and 60 seconds between upstream reads. On shutdown, Uvicorn allows 20 seconds for in-flight work; Compose gives the backend 30 seconds before forcing it to stop. The backend disposes the PostgreSQL pool on normal shutdown. An uncertain write is never retried automatically.
 
 ## Logging
 

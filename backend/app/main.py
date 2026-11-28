@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
+from app.database import dispose_application_pool
 from app.logging_config import configure_logging, log_event, sqlstate_of
 from app.request_logging import RequestLoggingMiddleware
 from app.routes.api import router
@@ -20,6 +21,7 @@ logger = logging.getLogger("healthmeal.application")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     source = None
+    app.state.active_catalogue_source = None
     try:
         source = catalogue_source()
         if source == "postgres":
@@ -37,11 +39,15 @@ async def lifespan(app: FastAPI):
         log_event(logger, logging.ERROR, "catalogue.load_failed", catalogue_source=source, operation="load_catalogue",
                   reason="invalid_configuration" if source is None else "invalid_catalogue")
         raise
+    app.state.active_catalogue_source = source
     log_event(logger, logging.INFO, "application.started", catalogue_source=source)
     try:
         yield
     finally:
+        app.state.active_catalogue_source = None
         set_postgres_snapshot(None)
+        if source == "postgres":
+            await run_in_threadpool(dispose_application_pool)
         log_event(logger, logging.INFO, "application.stopped", catalogue_source=source)
 
 
