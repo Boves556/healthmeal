@@ -1,4 +1,5 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -51,11 +52,15 @@ async def lifespan(app: FastAPI):
         log_event(logger, logging.INFO, "application.stopped", catalogue_source=source)
 
 
+docs_enabled = os.getenv("API_DOCS", "1") == "1"
 api = FastAPI(
     title="HealthMeal Recommender API",
     description="Educational wellness meal recommendations based on synthetic data.",
     version="0.1.0",
     lifespan=lifespan,
+    docs_url="/docs" if docs_enabled else None,
+    redoc_url="/redoc" if docs_enabled else None,
+    openapi_url="/openapi.json" if docs_enabled else None,
 )
 
 api.add_middleware(

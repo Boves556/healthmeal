@@ -91,7 +91,7 @@ export POSTGRES_USER=healthmeal_admin DB_MIGRATION_USER=healthmeal_migrator DB_A
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export DB_MIGRATION_PASSWORD="$(openssl rand -hex 24)"
 export DB_APP_PASSWORD="$(openssl rand -hex 24)"
-docker compose -p "$project" build backend
+docker compose -p "$project" build backend db
 docker compose -p "$project" up -d --wait db
 docker compose -p "$project" run --rm --no-deps db-provision
 
@@ -133,3 +133,15 @@ The application pool keeps five connections with no overflow, five-second checko
 The backend and database initialization jobs write one JSON record per line to stdout. Set `LOG_LEVEL` to `DEBUG`, `INFO` (default), `WARNING`, `ERROR`, or `CRITICAL`. View records with `docker compose logs backend db-provision db-prepare frontend`. Compose uses Docker's `json-file` driver with up to three 10 MB files per container. PostgreSQL keeps its native diagnostics and does not log statements during normal operation.
 
 Every API response includes a server-generated `X-Request-ID`. Look up that ID in the backend log for the route template, status, and elapsed time. Successful API health checks are logged at `DEBUG`. Logs omit payloads, query strings, credentials, and raw exception text. Nginx only logs sanitized API proxy failures; these may have no request ID because the backend never responded. Nginx request-level error diagnostics are suppressed to prevent them from exposing the URL. This setup has no centralized retention or tracing.
+
+## Security and feedback data
+
+Compose publishes only Nginx on loopback. Nginx sets a same-origin content policy, blocks framing, and sends `Cache-Control: no-store` on API responses. API bodies over 16 KiB return `413`. Per peer IP, recommendation POSTs allow 4 requests/sec with 24 excess bursts, and feedback POSTs allow 2 requests/sec with 10 excess bursts. Excess requests return `429`. Shared IPs share a limit, and this is not protection against distributed abuse. Standalone development bypasses these proxy limits; keep it on loopback.
+
+Compose disables Swagger, ReDoc, and OpenAPI routes. Standalone keeps them enabled unless `API_DOCS=0` is set. CORS allows only the two local Vite origins and does not allow credentials. App containers and initialization jobs drop Linux capabilities and disallow privilege escalation. The backend has a read-only root and a writable temporary mount; Nginx and PostgreSQL retain the write access they need.
+
+PostgreSQL stores the synthetic catalogue and feedback rows: meal ID, rating, timestamp, generated ID, and an optional caller-supplied session identifier. Recommendation profiles, selected allergies, and goals are not stored in PostgreSQL. Feedback has no automatic expiry and is not necessarily anonymous. To remove feedback, an authorized database operator should review the targeted IDs and backup retention, then delete only the approved rows in a transaction. The API role cannot delete them.
+
+On a fresh isolated stack, run `python3 backend/tests/verify_live_security.py http://127.0.0.1:8080` to check the proxy controls. For scans, run `pip-audit --local` against the backend runtime environment, `pnpm audit` from `frontend/`, `trivy image` against the three runtime images, and `gitleaks git --redact=100` against the feature history. This stack is HTTP-only; review TLS and HSTS before publishing it on a network.
+
+The backend pins its Python 3.12 Trixie base by digest. The database image pins PostgreSQL 17 on Bookworm and applies selected Debian security updates without changing the data format or collation provider. A base digest freezes the starting image, not packages pulled from the signed Debian repositories. Review new upstream digests, rebuild with `docker compose build --pull --no-cache backend db`, rescan, and test the database update on a copy before replacing a live container. The ARM64 runtime scan found no critical records in the backend but still flagged PostgreSQL base packages and its bundled startup helper. Review those findings and their reachability before public exposure.

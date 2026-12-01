@@ -4,8 +4,15 @@ x-logging: &bounded-logging
     max-size: "10m"
     max-file: "3"
 
+x-app-privileges: &app-privileges
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
   backend:
+    <<: *app-privileges
+    read_only: true
+    tmpfs: [/tmp]
     logging: *bounded-logging
     stop_grace_period: 30s
     image: healthmeal-backend:local
@@ -13,6 +20,7 @@ services:
       context: ./backend
       target: runtime
     environment:
+      API_DOCS: "0"
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       CATALOGUE_SOURCE: postgres
       POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
@@ -27,6 +35,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    <<: *app-privileges
     logging: *bounded-logging
     image: healthmeal-frontend:local
     build:
@@ -42,7 +51,9 @@ services:
 
   db:
     logging: *bounded-logging
-    image: postgres:17-bookworm
+    image: healthmeal-postgres:local
+    build:
+      context: ./postgres
     command: ["postgres", "-c", "log_statement=none", "-c", "log_min_duration_statement=-1", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-healthmeal}
@@ -60,6 +71,7 @@ services:
       start_period: 10s
 
   db-provision:
+    <<: *app-privileges
     logging: *bounded-logging
     image: healthmeal-backend:local
     pull_policy: never
@@ -81,6 +93,7 @@ services:
         condition: service_healthy
 
   db-prepare:
+    <<: *app-privileges
     logging: *bounded-logging
     image: healthmeal-backend:local
     pull_policy: never

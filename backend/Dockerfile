@@ -1,9 +1,12 @@
-FROM python:3.12-slim-bookworm AS base
+FROM python:3.12-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS base
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 RUN groupadd --gid 10001 healthmeal && useradd --uid 10001 --gid healthmeal --no-create-home --shell /usr/sbin/nologin healthmeal
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
 COPY app/ ./app/
 COPY alembic.ini ./
 COPY migrations/ ./migrations/

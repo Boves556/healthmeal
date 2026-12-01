@@ -16,8 +16,12 @@ FROM source AS build
 ENV VITE_API_URL=/api
 RUN pnpm run build
 
-FROM nginxinc/nginx-unprivileged:stable-alpine AS runtime
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+FROM alpine:3.24 AS runtime
+RUN apk add --no-cache 'nginx>=1.30.7-r0'
+COPY nginx-runtime.conf /etc/nginx/nginx.conf
+COPY nginx.conf /etc/nginx/healthmeal.conf
 COPY --from=build /app/dist/ /usr/share/nginx/html/
+USER nginx
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 CMD ["wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+CMD ["nginx", "-g", "daemon off;"]

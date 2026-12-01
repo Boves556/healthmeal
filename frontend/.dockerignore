@@ -1,6 +1,7 @@
 **
 !Dockerfile
 !nginx.conf
+!nginx-runtime.conf
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
