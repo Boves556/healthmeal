@@ -78,6 +78,18 @@ docker run --rm healthmeal-frontend-test
 
 The backend defaults to tests that do not need PostgreSQL. The frontend image runs Vitest and the TypeScript check. For migrations, seeding, and persistence, use the [isolated database tests](#postgresql-integration-tests).
 
+Run the quality checks from the repository root:
+
+```bash
+docker run --rm healthmeal-backend-test sh tests/run_coverage_matrix.sh csv
+docker run --rm healthmeal-backend-test ruff check --no-cache app migrations tests
+docker run --rm healthmeal-frontend-test pnpm run test:coverage
+docker run --rm healthmeal-frontend-test pnpm exec tsc -b
+docker compose build
+```
+
+The backend coverage script prints missing lines and branches and writes JUnit XML, coverage XML, and coverage JSON to `reports/backend-csv/`. The frontend command writes JUnit XML to `reports/junit.xml` and Cobertura XML, a JSON summary and HTML to `reports/frontend-coverage/`. Reports generated inside a disposable container are lost when it exits. To retain them, omit `--rm`, give the container a name with `--name`, then use `docker cp` before removing it. Reports are ignored by Git.
+
 To check a running Compose stack against the frozen baseline, run `python3 backend/tests/verify_live_catalogue.py http://127.0.0.1:8080/api`. Adjust the port if needed. The script checks the ranked IDs, scores, and explanations and includes the empty-result response in its full-response hash. Compare hashes across runs to detect other response changes.
 
 ### PostgreSQL integration tests
@@ -107,6 +119,10 @@ docker compose -p "$project" down
 ```
 
 Use a new project name for each migration round trip. The teardown leaves the test volume intact.
+
+For combined coverage, replace the three `db_test` commands above with `db_test healthmeal-backend-test sh tests/run_coverage_matrix.sh combined` on a fresh provisioned database. The script runs the CSV baseline, migration round trip, seed checks and PostgreSQL integration in that order, then combines their coverage data. It requires an explicitly named `_test` database; do not point it at a development or production database.
+
+The measured CSV suite covered 67.59% of backend statements and 63.10% of branches. With PostgreSQL and migrations, those figures were 74.86% and 71.43%. The frontend covered 78.02% of statements, 67.12% of branches, 63.15% of functions and 78.65% of lines. Backend coverage includes operational modules even when they run outside the instrumented tests: for example, Compose starts the real provisioning and server commands, but their subprocess execution is not merged into the report. Frontend coverage comes from component tests, not a full browser run.
 
 ## Recommendation and evaluation
 

@@ -1,0 +1,14 @@
+[tool.coverage.run]
+branch = true
+source = ["app", "migrations", "migrations/versions"]
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+precision = 2
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E9", "F", "I"]

@@ -13,9 +13,11 @@ COPY migrations/ ./migrations/
 
 FROM base AS test
 COPY requirements-test.txt ./
+COPY pyproject.toml ./
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements-test.txt
 COPY tests/ ./tests/
 COPY evaluation/ ./evaluation/
+RUN install -d -o healthmeal -g healthmeal /app/reports
 USER healthmeal
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 

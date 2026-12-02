@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from functools import lru_cache
 import logging
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -10,7 +10,6 @@ import pandas as pd
 
 from app.logging_config import log_event
 from app.models.schemas import Meal
-
 
 DATASET_PATH = Path(__file__).resolve().parents[1] / "data" / "meals.csv"
 LIST_COLUMNS = ("ingredients", "allergens", "tags")

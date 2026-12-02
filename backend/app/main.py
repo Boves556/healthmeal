@@ -15,7 +15,6 @@ from app.routes.api import router
 from app.services.meal_repository import catalogue_source, set_postgres_snapshot
 from app.services.postgres_catalogue import load_postgres_catalogue
 
-
 logger = logging.getLogger("healthmeal.application")
 
 

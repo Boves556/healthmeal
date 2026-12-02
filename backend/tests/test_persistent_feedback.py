@@ -2,18 +2,39 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, insert, select
 from sqlalchemy.exc import OperationalError, ProgrammingError, TimeoutError
 
-from app.database import application_engine, database_url
+from app import main
+from app.database import application_engine, database_session, database_url
 from app.db_models import FeedbackRecord
 from app.main import app
 from app.services import feedback_repository
 from app.services.meal_repository import load_csv_catalogue
-from app import main
+
+
+@pytest.mark.skipif(os.environ.get("HEALTHMEAL_FEEDBACK_DB_TEST") != "1", reason="Requires a seeded isolated PostgreSQL test database")
+def test_failed_feedback_transaction_rolls_back_and_releases_connection(require_test_database):
+    require_test_database("migration", "application")
+    marker = f"rollback-{uuid4().hex}"
+    engine = application_engine()
+    with pytest.raises(RuntimeError, match="abort feedback"):
+        with database_session() as session:
+            session.execute(insert(FeedbackRecord.__table__).values(meal_id=1, feedback_type="like", anonymous_session_id=marker))
+            raise RuntimeError("abort feedback")
+    assert engine.pool.checkedout() == 0
+
+    reader = create_engine(database_url("migration"), hide_parameters=True, connect_args={"connect_timeout": 5})
+    try:
+        with reader.connect() as connection:
+            statement = select(FeedbackRecord.feedback_id).where(FeedbackRecord.anonymous_session_id == marker)
+            assert connection.execute(statement).scalar_one_or_none() is None
+    finally:
+        reader.dispose()
 
 
 @pytest.mark.parametrize(("error", "status", "detail"), [

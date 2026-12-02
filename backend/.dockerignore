@@ -2,6 +2,7 @@
 !Dockerfile
 !requirements.txt
 !requirements-test.txt
+!pyproject.toml
 !alembic.ini
 !migrations/
 !migrations/**/*.py
@@ -11,6 +12,7 @@
 !app/data/meals.csv
 !tests/
 !tests/**/*.py
+!tests/run_coverage_matrix.sh
 !tests/fixtures/evaluation-results.csv
 !tests/fixtures/evaluation-summary.json
 !evaluation/

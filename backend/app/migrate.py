@@ -6,7 +6,6 @@ from alembic.util import CommandError
 
 from app.logging_config import configure_logging, log_event
 
-
 logger = logging.getLogger("healthmeal.database")
 
 

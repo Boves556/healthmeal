@@ -8,7 +8,6 @@ from sklearn.preprocessing import MinMaxScaler
 from app.models.schemas import Recommendation, RecommendationResponse, UserPreferences
 from app.services.meal_repository import load_meals
 
-
 GOAL_COLUMN = {
     "weight_loss": "weight_loss_friendly",
     "balanced": "balanced",

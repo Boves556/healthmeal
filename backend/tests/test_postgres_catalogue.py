@@ -12,7 +12,11 @@ from sqlalchemy.exc import OperationalError
 
 from app.main import app
 from app.services import postgres_catalogue
-from app.services.meal_repository import catalogue_source, load_csv_catalogue, load_meals
+from app.services.meal_repository import (
+    catalogue_source,
+    load_csv_catalogue,
+    load_meals,
+)
 
 
 def test_catalogue_source_defaults_to_csv(monkeypatch):

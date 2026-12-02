@@ -1,9 +1,8 @@
 import os
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects.postgresql import ARRAY
-
 
 revision = "0001_meals_feedback"
 down_revision = None

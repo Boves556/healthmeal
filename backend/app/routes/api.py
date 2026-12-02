@@ -18,11 +18,19 @@ from app.models.schemas import (
     RecommendationResponse,
     UserPreferences,
 )
-from app.services.feedback_repository import FeedbackUnavailableError, UnknownMealError, store_feedback
-from app.services.meal_repository import catalogue_source, list_meals, load_csv_catalogue, meal_exists
+from app.services.feedback_repository import (
+    FeedbackUnavailableError,
+    UnknownMealError,
+    store_feedback,
+)
+from app.services.meal_repository import (
+    catalogue_source,
+    list_meals,
+    load_csv_catalogue,
+    meal_exists,
+)
 from app.services.readiness import database_ready
 from app.services.recommender import recommend
-
 
 router = APIRouter()
 feedback_store: list[FeedbackRequest] = []

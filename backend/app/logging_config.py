@@ -5,7 +5,6 @@ import re
 import sys
 from datetime import datetime, timezone
 
-
 EVENTS = {
     "application.started": "Application started",
     "application.stopped": "Application stopped",

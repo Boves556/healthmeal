@@ -92,6 +92,21 @@ test("returns to the populated preference form from results", async () => {
   expect(screen.getByLabelText("Diet type")).toHaveValue("vegan")
 })
 
+test("lets users revise their choices when no meals match", async () => {
+  const message = "No meals match these preferences."
+  vi.spyOn(globalThis, "fetch").mockResolvedValue({
+    ok: true,
+    json: async () => ({ recommendations: [], eligible_meal_count: 0, message })
+  } as Response)
+  const user = await openForm()
+  await user.selectOptions(screen.getByLabelText("Diet type"), "vegan")
+  await user.click(screen.getByRole("button", { name: "Show my recommendations" }))
+  expect(await screen.findByRole("heading", { name: "No compatible meals found" })).toBeInTheDocument()
+  expect(screen.getByText(message, { selector: "p" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Review preferences" }))
+  expect(screen.getByLabelText("Diet type")).toHaveValue("vegan")
+})
+
 test("stores feedback selection in local storage", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(successResponse)
   const user = await openForm()

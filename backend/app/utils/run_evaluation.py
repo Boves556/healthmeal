@@ -14,7 +14,6 @@ from app.models.schemas import UserPreferences
 from app.services.meal_repository import load_meals
 from app.services.recommender import GOAL_COLUMN, recommend
 
-
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_ROOT.parent
 PROFILES_PATH = BACKEND_ROOT / "evaluation" / "profiles.json"

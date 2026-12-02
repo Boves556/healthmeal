@@ -17,7 +17,6 @@ from app.request_logging import RequestLoggingMiddleware, request_id
 from app.routes import api
 from app.services.feedback_repository import FeedbackUnavailableError
 
-
 MARKER = "synthetic_private_logging_marker"
 
 

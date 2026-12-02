@@ -7,6 +7,12 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: "./tests/setup.ts",
-    css: true
+    css: true,
+    coverage: {
+      provider: "v8",
+      reportsDirectory: "reports/frontend-coverage",
+      include: ["src/**/*.{ts,tsx}"],
+      reporter: ["text", "cobertura", "json-summary", "html"]
+    }
   }
 })

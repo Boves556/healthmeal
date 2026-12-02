@@ -6,7 +6,6 @@ from psycopg import sql
 from app.database import database_url
 from app.logging_config import configure_logging, log_event, sqlstate_of
 
-
 logger = logging.getLogger("healthmeal.database")
 
 

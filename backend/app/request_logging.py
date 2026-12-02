@@ -8,7 +8,6 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.logging_config import log_event
 
-
 request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 logger = logging.getLogger("healthmeal.http")
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD", "CONNECT", "TRACE"}

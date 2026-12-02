@@ -4,15 +4,19 @@ import logging
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import database_url
 from app.db_models import NUTRIENTS, MealRecord
 from app.logging_config import configure_logging, log_event, sqlstate_of
-from app.services.meal_repository import BOOLEAN_COLUMNS, DATASET_PATH, LIST_COLUMNS, _split_list
-
+from app.services.meal_repository import (
+    BOOLEAN_COLUMNS,
+    DATASET_PATH,
+    LIST_COLUMNS,
+    _split_list,
+)
 
 MEALS = MealRecord.__table__
 FIELDS = tuple(MEALS.columns.keys())

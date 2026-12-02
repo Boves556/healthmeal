@@ -16,6 +16,7 @@ venv/
 node_modules/
 dist/
 coverage/
+reports/
 frontend/coverage/
 *.tsbuildinfo
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-
 BASE_MEALS = [
     ("Berry Oat Bowl", "breakfast", 360, 12, 58, 9, 10, 14, 12, True, True, True, True, True, ["oats", "berries", "chia seeds", "oat drink"], [], ["whole_grain", "fruit"]),
     ("Greek Yogurt Fruit Bowl", "breakfast", 310, 22, 39, 7, 6, 18, 8, True, False, True, False, True, ["Greek yogurt", "berries", "banana", "pumpkin seeds"], ["dairy"], ["fruit", "calcium_source"]),

@@ -4,7 +4,6 @@ import psycopg
 
 from app.database import database_url
 
-
 DATABASE_PROBE_TIMEOUT_SECONDS = 3
 
 
