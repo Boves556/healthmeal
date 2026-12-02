@@ -1,0 +1,70 @@
+name: Publish verified private images
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New image version, for example v0.4.0
+        type: string
+        required: true
+      approve_private_publication:
+        description: Authorize publication to private GHCR packages
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: healthmeal-ghcr-publication
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      VERSION: ${{ inputs.version }}
+      APPROVED: ${{ inputs.approve_private_publication }}
+      REGISTRY_ENABLED: ${{ vars.HEALTHMEAL_PRIVATE_GHCR_ENABLED }}
+    steps:
+      - run: |
+          test "$GITHUB_REPOSITORY" = Boves556/healthmeal
+          test "$APPROVED" = true
+          test "$REGISTRY_ENABLED" = true
+          [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/feature/production-hardening ]]
+          [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+
+  verify:
+    needs: authorize
+    uses: ./.github/workflows/ci.yml
+    with:
+      retain_images: true
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ghcr-private-release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: verified-images
+          path: reports/release
+      - name: Publish the verified image archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: bash .github/scripts/publish-images.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image-digests
+          path: reports/release/digests.txt
+          if-no-files-found: error
+          retention-days: 30

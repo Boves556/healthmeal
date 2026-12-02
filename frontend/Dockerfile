@@ -17,7 +17,8 @@ ENV VITE_API_URL=/api
 RUN pnpm run build
 
 FROM alpine:3.24 AS runtime
-RUN apk add --no-cache 'nginx>=1.30.7-r0'
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3 \
+    && apk add --no-cache 'nginx>=1.30.7-r0'
 COPY nginx-runtime.conf /etc/nginx/nginx.conf
 COPY nginx.conf /etc/nginx/healthmeal.conf
 COPY --from=build /app/dist/ /usr/share/nginx/html/

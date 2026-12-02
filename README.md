@@ -124,6 +124,14 @@ For combined coverage, replace the three `db_test` commands above with `db_test 
 
 The measured CSV suite covered 67.59% of backend statements and 63.10% of branches. With PostgreSQL and migrations, those figures were 74.86% and 71.43%. The frontend covered 78.02% of statements, 67.12% of branches, 63.15% of functions and 78.65% of lines. Backend coverage includes operational modules even when they run outside the instrumented tests: for example, Compose starts the real provisioning and server commands, but their subprocess execution is not merged into the report. Frontend coverage comes from component tests, not a full browser run.
 
+## CI and container publication
+
+GitHub Actions checks pushes to `main` and `feature/production-hardening`, pull requests to `main`, and manual runs. The backend gate requires 74% statement and 70% branch coverage across CSV and PostgreSQL. The frontend gate requires 77% statements and 66% branches, plus TypeScript and a production build. The image job builds and tests the three runtime images on Linux AMD64 with a fresh Compose database and checks the frozen recommendation responses through Nginx.
+
+Open the failing job in the Actions tab to see the command output. Test XML, coverage and security reports are available as short-lived artifacts. Gitleaks findings and scanner failures block the gate. Python advisories, high or critical npm advisories, and high or critical image findings also block it. Existing backend and PostgreSQL findings are not exempted; the reports distinguish Python and npm advisories from OS and container findings.
+
+CI does not publish. The separate manual release workflow requires explicit approval, `HEALTHMEAL_PRIVATE_GHCR_ENABLED=true`, and three existing private packages linked to this repository. Before enabling it, configure required reviewers for the `ghcr-private-release` environment. GitHub requires the workflow on the default branch before it can be dispatched. The release reruns CI at the selected revision and publishes those same image artifacts under new version and commit-SHA tags, recording their digests. It refuses to overwrite an existing version or SHA tag. Use the recorded digest to pin an image. No workflow deploys the application; the stack remains restricted to isolated development and testing with synthetic data.
+
 ## Recommendation and evaluation
 
 The [CSV catalogue](backend/app/data/meals.csv) contains four variants of each of 20 base meals. The ranker first excludes meals that conflict with selected allergies, diet, preparation time, or a supplied calorie limit. It then scores eligible meals using cosine similarity over categorical and min–max-scaled numeric features, plus fixed weights for goal, meal type, protein, calories, and preparation time. Meal ID breaks score ties. No model is trained on user feedback.

@@ -1,0 +1,177 @@
+name: CI
+on:
+  push:
+    branches: [main, feature/production-hardening]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      retain_images:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  backend:
+    name: Python and PostgreSQL quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/database-env.sh backend
+      - name: Build test environment
+        run: |
+          docker compose build backend db
+          docker build --target test -t healthmeal-ci-test backend
+          docker run --rm healthmeal-ci-test pip check
+          docker run --rm healthmeal-ci-test ruff check --no-cache app migrations tests
+      - name: Verify CSV and PostgreSQL
+        run: |
+          docker compose up -d --wait --wait-timeout 90 db
+          docker compose run --rm --no-deps db-provision
+          docker run --name healthmeal-coverage --network "${COMPOSE_PROJECT_NAME}_database" \
+            -e POSTGRES_DB -e HEALTHMEAL_TEST_DB_NAME -e DB_MIGRATION_PASSWORD -e DB_APP_PASSWORD \
+            healthmeal-ci-test sh tests/run_coverage_matrix.sh combined
+      - name: Collect reports
+        if: always()
+        run: |
+          if docker container inspect healthmeal-coverage >/dev/null 2>&1; then
+            docker cp healthmeal-coverage:/app/reports reports
+          fi
+      - name: Enforce backend coverage
+        run: python3 .github/scripts/coverage-gate.py backend reports/backend-combined/coverage.json
+      - name: Remove isolated database
+        if: always()
+        run: |
+          if docker container inspect healthmeal-coverage >/dev/null 2>&1; then docker rm -f healthmeal-coverage; fi
+          if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]]; then docker compose down --volumes; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: backend-reports
+          path: reports
+          retention-days: 7
+
+  frontend:
+    name: Frontend quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        working-directory: frontend
+        run: |
+          npm install --global pnpm@11.13.0
+          pnpm install --frozen-lockfile
+      - name: Test, enforce coverage and build
+        working-directory: frontend
+        run: |
+          pnpm run test:coverage
+          python3 ../.github/scripts/coverage-gate.py frontend reports/frontend-coverage/coverage-summary.json
+          pnpm run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: frontend-reports
+          path: frontend/reports
+          retention-days: 7
+
+  npm_audit:
+    name: npm dependency policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: npm install --global pnpm@11.13.0
+      - name: Audit npm packages
+        working-directory: frontend
+        run: |
+          mkdir -p reports
+          pnpm audit --audit-level high --json > reports/pnpm-audit.json
+          jq -e '(.metadata.vulnerabilities | type == "object") and (has("error") | not)' reports/pnpm-audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: npm-audit
+          path: frontend/reports/pnpm-audit.json
+          retention-days: 7
+
+  images:
+    name: Native AMD64 images, live Compose and security
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash .github/scripts/database-env.sh live
+      - name: Build runtime images with BuildKit
+        run: |
+          test "$(uname -m)" = x86_64
+          DOCKER_BUILDKIT=1 docker compose build
+          for image in backend frontend postgres; do
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "healthmeal-$image:local")" = linux/amd64
+          done
+      - name: Verify Compose using the built images
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 120
+          bash .github/scripts/live-compose.sh
+      - name: Scan secrets, runtime dependencies and images
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/security.sh
+      - name: Collect sanitized failure diagnostics
+        if: failure()
+        run: |
+          if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]]; then
+            mkdir -p reports/security
+            docker compose ps > reports/security/compose-status.txt
+            docker compose logs --no-log-prefix backend db-provision db-prepare |
+              jq -Rc 'fromjson? | {level,service,event,http_status}' > reports/security/compose-events.jsonl
+          fi
+      - name: Remove isolated stack
+        if: always()
+        run: |
+          if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]]; then docker compose down --volumes; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: security-reports
+          path: reports/security
+          retention-days: 7
+      - name: Export verified images for the authorized release
+        if: inputs.retain_images
+        run: |
+          mkdir -p reports/release
+          printf '%s\n' "$GITHUB_SHA" > reports/release/source-sha
+          printf '%s:%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > reports/release/source-run
+          docker save healthmeal-backend:local healthmeal-frontend:local healthmeal-postgres:local |
+            gzip > reports/release/images.tar.gz
+          (cd reports/release && sha256sum images.tar.gz > images.sha256)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.retain_images
+        with:
+          name: verified-images
+          path: reports/release
+          if-no-files-found: error
+          retention-days: 1
